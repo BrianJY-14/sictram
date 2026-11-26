@@ -34,6 +34,14 @@ La web apunta a `http://localhost:4000` por defecto. Para conectarla a otro back
 
 Para trabajar en campo sin red, el supervisor abre primero su periodo con conexión. En un navegador con IndexedDB y service workers, la interfaz y las últimas inspecciones consultadas quedan disponibles en ese dispositivo. Los comandos y archivos pendientes se conservan por cuenta y se envían al reconectar en orden, con una clave que evita aplicar la misma solicitud dos veces.
 
+## Despliegue de demostración
+
+1. En Render, importe la rama `main` como Blueprint desde el repositorio de GitHub. `render.yaml` configura la API y PostgreSQL en la misma región. Introduzca directamente en Render una `DEMO_PASSWORD` de al menos 12 caracteres. Render genera `JWT_SECRET` y conecta la API a PostgreSQL por la red interna.
+2. En Vercel, importe el mismo repositorio con el preset Next.js y seleccione `apps/web` como directorio raíz. Defina `NEXT_PUBLIC_API_URL` con la URL HTTPS pública de la API de Render, sin añadir `/api/v1`, antes de desplegar en producción.
+3. En la API de Render, añada `WEB_ORIGIN` con el origen HTTPS de producción de Vercel, sin barra final, y aplique el cambio. Compruebe `/api/v1/salud` en Render e inicie sesión en Vercel con una de las cuentas ficticias.
+
+En Render, la API aplica las migraciones pendientes y ejecuta el seed idempotente antes de escuchar peticiones. Los cinco puertos usan adaptadores simulados y las versiones de evidencia se guardan en PostgreSQL. Cada base gratuita caduca a los 30 días. Para reponer los datos iniciales de la demo, conecte una base nueva y arranque el servicio con el mismo Blueprint.
+
 ## Dominio
 
 Las 13 tablas de transición viven en `apps/api/src/dominio`. Cada tabla declara sus estados, eventos, guardas y efectos. El motor devuelve el siguiente estado y sus efectos, o un rechazo con el requisito aplicable.
