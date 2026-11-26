@@ -12,6 +12,8 @@ services:
     envVars:
       - key: NODE_VERSION
         value: "24"
+      - key: NODE_EXTRA_CA_CERTS
+        value: /opt/render/project/src/apps/api/certificados/supabase-ca.crt
       - key: DATABASE_URL
         sync: false
       - key: JWT_SECRET
