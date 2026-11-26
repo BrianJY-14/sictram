@@ -299,6 +299,7 @@ model ActaVerificacion {
 }
 
 model EvidenciaDigital {
+  fuentesRevision Json?
   id              String                 @id @default(uuid()) @db.Uuid
   codigoEvidencia String                 @unique
   estado          EstadoEvidenciaDigital
@@ -410,6 +411,7 @@ model InformeConformidad {
 }
 
 model ExpedienteValorizacion {
+  plazoSubsanacionHasta       DateTime?                    @db.Timestamptz(3)
   plazoEntregableDias         Int?
   requierePruebasOConsultoria Boolean                      @default(false)
   id                          String                       @id @default(uuid()) @db.Uuid
@@ -470,6 +472,7 @@ model ActaEvaluacion {
 }
 
 model VersionEvidencia {
+  modoAlmacenamiento     String?
   id                     String           @id @default(uuid()) @db.Uuid
   evidenciaId            String           @db.Uuid
   evidencia              EvidenciaDigital @relation(fields: [evidenciaId], references: [id], onDelete: Restrict)
@@ -488,19 +491,46 @@ model VersionEvidencia {
 }
 
 model AuditoriaTransicion {
-  orden           BigInt   @unique @default(autoincrement())
-  id              String   @id @default(uuid()) @db.Uuid
+  fechaEfectiva   DateTime? @db.Timestamptz(3)
+  orden           BigInt    @unique @default(autoincrement())
+  id              String    @id @default(uuid()) @db.Uuid
   entidad         String
-  entidadId       String   @db.Uuid
+  entidadId       String    @db.Uuid
   autor           String
-  autorId         String?  @db.Uuid
-  usuario         Usuario? @relation(fields: [autorId], references: [id], onDelete: Restrict)
-  fecha           DateTime @default(now()) @db.Timestamptz(3)
+  autorId         String?   @db.Uuid
+  usuario         Usuario?  @relation(fields: [autorId], references: [id], onDelete: Restrict)
+  fecha           DateTime  @default(now()) @db.Timestamptz(3)
   evento          String
   estadoAnterior  String?
   estadoSiguiente String?
 
   @@index([entidad, entidadId, fecha])
+}
+
+model ArchivoEvidenciaSimulado {
+  clave     String   @id
+  contenido Bytes
+  mime      String
+  creadoEn  DateTime @default(now()) @db.Timestamptz(3)
+}
+
+model RelojDemostracion {
+  entidad    String
+  entidadId  String @db.Uuid
+  adelantoMs BigInt
+
+  @@id([entidad, entidadId])
+}
+
+model IntencionErpLocal {
+  tipo       String
+  recursoId  String   @db.Uuid
+  referencia String   @unique
+  monto      Decimal  @db.Decimal(18, 2)
+  estado     String
+  creadoEn   DateTime @default(now()) @db.Timestamptz(3)
+
+  @@id([tipo, recursoId])
 }
 
 model EjecutorAutorizado {
