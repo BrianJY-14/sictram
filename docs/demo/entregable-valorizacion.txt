@@ -1,0 +1,7 @@
+SICTRAM | Entregable ficticio de valorización
+Contrato de demostración: SICTRAM-DEMO-001
+Concepto: mantenimiento preventivo del tramo GIS-DEMO-001.
+Monto solicitado de demostración: S/ 1 200,50.
+Folios: 1.
+
+Archivo simulado para la exposición académica de SI604V.

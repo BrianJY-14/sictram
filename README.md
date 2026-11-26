@@ -2,6 +2,14 @@
 
 Sistema de soporte a la supervisión y conformidad del servicio de mantenimiento. Proyecto académico SI604V de la Universidad Nacional de Ingeniería.
 
+## Demostración publicada
+
+La demostración usa el contrato ficticio `SICTRAM-DEMO-001` y cinco adaptadores simulados. Seleccione **noviembre de 2026** para consultar el ensayo completo. Contiene el programa, la inspección con evidencia y acta, la evaluación favorable, el expediente y la conformidad emitida por Área Usuaria Demo. [Abrir SICTRAM](https://sictram.vercel.app/) · [Consultar la salud de la API](https://sictram-api.onrender.com/api/v1/salud)
+
+El guion incluye los cuatro perfiles, los archivos ficticios para repetir el flujo y las capturas del informe y de su firma en el historial. [Recorrido de cinco minutos](docs/recorrido-demo.md)
+
+El perfil Supervisor de campo ve el contrato cuando Administración le asigna un tramo en **Programas**. Si aparece **Cargando periodo…**, espere a que arranque la API y use **Actualizar periodo**.
+
 ## Arranque local
 
 Requiere Node.js 22.12 o 24 y una base PostgreSQL accesible. Instale las dependencias desde la raíz con `npm ci`. Copie `apps/api/.env.example` a `apps/api/.env` y configure `DATABASE_URL`, una `DEMO_PASSWORD` de al menos 12 caracteres para la base de demostración y un `JWT_SECRET` aleatorio de al menos 32 caracteres.
@@ -61,7 +69,7 @@ Las operaciones comparten el prefijo `/api/v1`. Envíe correo y clave a `POST /a
 
 Los cinco adaptadores son simulados por defecto. `REGISTRO_PROVEEDORES_ADAPTADOR`, `PORTAL_CONTRATACIONES_ADAPTADOR`, `GEO_RED_ADAPTADOR`, `ERP_ADAPTADOR` y `ALMACEN_EVIDENCIAS_ADAPTADOR` seleccionan las fuentes. Consulte sus estados y orígenes en `/integraciones` y en las consultas del contrato. Los catálogos de RNP, Pladicop y GIS traen registros ficticios. El ERP guarda localmente las intenciones de descuento y devengado como pendientes de confirmación.
 
-Las respuestas de los puertos incluyen `origen`, `modo` y `estado`. El frontend debe mostrar el origen junto al dato y permitir que la pantalla siga operativa ante `no_disponible`. Los adaptadores simulados son los predeterminados para la exposición y el despliegue.
+Las respuestas de los puertos incluyen `origen`, `modo` y `estado`. La interfaz muestra el origen junto al dato y permite seguir usando el resto de la pantalla cuando un puerto devuelve `no_disponible`. Los adaptadores simulados son los predeterminados para la exposición y el despliegue.
 
 Adjunte `contenidoBase64` al registrar o corregir evidencia. La API calcula SHA-256, asigna una clave única a cada versión y ofrece descargas firmadas mediante `GET /evidencias/:id/archivos/:version`. La demostración guarda los archivos en PostgreSQL. El adaptador existente de Supabase se activa con `ALMACEN_EVIDENCIAS_ADAPTADOR=supabase` y requiere la URL, el bucket privado y la credencial autorizada en el backend.
 

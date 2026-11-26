@@ -1,0 +1,8 @@
+SICTRAM | Evidencia ficticia de campo
+Contrato de demostración: SICTRAM-DEMO-001
+Tramo: GIS-DEMO-001
+Obligación: OBL-DEMO-001
+Actividad: mantenimiento preventivo de red.
+Resultado observado: mantenimiento ejecutado y verificado en el tramo.
+
+Archivo simulado para la exposición académica de SI604V.
