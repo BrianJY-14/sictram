@@ -1,5 +1,5 @@
 {
   "extends": "./tsconfig.json",
   "compilerOptions": { "rootDir": "." },
-  "include": ["prisma/**/*.ts", "prisma*.config.ts"]
+  "include": ["prisma/**/*.ts", "prisma*.config.ts", "test/**/*.ts"]
 }

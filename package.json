@@ -8,6 +8,7 @@
     "dev:api": "npm run dev -w @sictram/api",
     "build": "npm run build -w @sictram/web && npm run build -w @sictram/api",
     "typecheck": "npm run typecheck --workspaces",
+    "test": "npm test -w @sictram/api",
     "db:demo": "npm run db:demo -w @sictram/api"
   }
 }

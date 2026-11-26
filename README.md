@@ -27,3 +27,13 @@ npm run dev:web
 ```
 
 Ejecute los comandos en terminales distintas. La web usa el puerto 3000 y el endpoint de salud de la API está en `http://localhost:4000/api/v1/salud`. Use `npm run build` y `npm run typecheck` para verificar los dos proyectos.
+
+## Dominio
+
+Las 13 tablas de transición viven en `apps/api/src/dominio`. Cada tabla declara sus estados, eventos, guardas y efectos. El motor devuelve el siguiente estado y sus efectos, o un rechazo con el requisito aplicable.
+
+```sh
+npm test
+```
+
+La suite comprueba las diez invariantes del modelo. Las máquinas son funciones puras. Al integrarlas en la API, los hechos de cada guarda se obtienen de registros persistidos y el estado, los efectos y la auditoría se guardan en la misma transacción.
