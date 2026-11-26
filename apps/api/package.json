@@ -8,6 +8,7 @@
     "start": "node dist/index.js",
     "typecheck": "prisma generate && tsc --noEmit -p tsconfig.json && tsc --noEmit -p tsconfig.scripts.json",
     "test": "tsx --test test/invariantes.test.ts",
+    "test:api": "tsx --test test/api.test.ts",
     "db:validate": "prisma validate",
     "db:migrate": "prisma migrate deploy",
     "db:seed": "prisma db seed",
