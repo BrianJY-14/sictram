@@ -1,0 +1,49 @@
+@startuml
+title SICTRAM · Secuencia hasta la conformidad
+skinparam defaultFontName Arial
+skinparam shadowing false
+skinparam sequenceArrowColor #244864
+skinparam participantBackgroundColor #F2F8FB
+skinparam participantBorderColor #244864
+hide footbox
+
+actor "Administración" as Admin
+actor "Supervisor\nde campo" as Campo
+actor "Contratista" as Contratista
+actor "Área usuaria" as Area
+participant "Web SICTRAM" as Web
+participant "API y motor\nde estados" as API
+database "PostgreSQL" as DB
+
+group Programar supervisión
+  Admin -> Web: Aprobar programa e iniciar el periodo
+  Admin -> Web: Programar inspección y abrir evaluación
+  Web -> API: Enviar operaciones de programación
+  API -> DB: Guardar estados y auditoría
+end
+
+group Verificar en campo
+  Campo -> Web: Registrar visita y adjuntar evidencia
+  Web -> API: Enviar captura y archivo
+  API -> DB: Conservar versión y metadatos
+  Admin -> Web: Validar evidencia y resultado
+  Web -> API: Registrar el resultado de campo
+  Campo -> Web: Firmar, registrar y notificar el acta
+  Web -> API: notificarEvaluacion()
+  API -> DB: Incorporar el acta firmada y registrada
+end
+
+group Evaluar y emitir la conformidad
+  Contratista -> Web: Presentar expediente de valorización
+  Web -> API: Registrar recepción y plazo
+  Admin -> Web: Revisar expediente y contrastar obligaciones
+  Web -> API: Emitir evaluación favorable y preparar conformidad
+  API -> DB: Registrar sustento y estado Pendiente de firma
+  Area -> Web: Firmar y emitir la conformidad
+  Web -> API: firmarInforme()
+  API -> API: Verificar rol y condiciones de emisión
+  API -> DB: Guardar informe emitido y autor en auditoría
+  API --> Web: Informe emitido
+  Web --> Area: Mostrar el informe
+end
+@enduml

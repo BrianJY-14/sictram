@@ -1,0 +1,53 @@
+@startuml
+title SICTRAM · Casos de uso
+left to right direction
+skinparam defaultFontName Arial
+skinparam shadowing false
+skinparam usecaseBackgroundColor #F2F8FB
+skinparam usecaseBorderColor #244864
+skinparam ArrowColor #315875
+skinparam linetype polyline
+skinparam nodesep 14
+skinparam ranksep 40
+
+actor "Administración\ndel contrato" as Admin
+actor "Supervisor\nde campo" as Campo
+actor "Área usuaria" as Area
+actor "Contratista" as Contratista
+
+rectangle SICTRAM {
+  usecase "CU-01\nProgramar supervisión" as CU01
+  usecase "CU-02\nVerificar en campo\ny registrar resultado" as CU02
+  usecase "CU-03\nRegistrar evidencia" as CU03
+  usecase "CU-04\nValidar evidencias" as CU04
+  usecase "CU-05\nContrastar lo ejecutado\ncon lo obligado" as CU05
+  usecase "CU-06\nGestionar observaciones" as CU06
+  usecase "CU-07\nSubsanar observación" as CU07
+  usecase "CU-08\nEmitir conformidad técnica" as CU08
+  usecase "CU-09\nConsultar estado e historial" as CU09
+  usecase "CU-10\nAplicar consecuencia pactada" as CU10
+}
+
+actor "GIS" as GIS <<simulado>>
+actor "RNP" as RNP <<simulado>>
+actor "ERP corporativo" as ERP <<simulado>>
+
+Admin --> CU01
+Admin --> CU04
+Admin --> CU05
+Admin --> CU06
+Admin --> CU08 : sustenta
+Admin --> CU10
+Campo --> CU02
+Area --> CU08 : emite
+Contratista --> CU07
+Admin --> CU09
+Campo --> CU09
+Area --> CU09
+Contratista --> CU09
+CU02 ..> CU03 : <<include>>
+CU10 ..> CU06 : <<extend>>
+CU02 --> GIS
+CU04 --> RNP
+CU10 --> ERP
+@enduml

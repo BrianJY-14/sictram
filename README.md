@@ -1,14 +1,120 @@
 # SICTRAM
 
-Sistema de soporte a la supervisión y conformidad del servicio de mantenimiento. Proyecto académico SI604V de la Universidad Nacional de Ingeniería.
+SICTRAM es una aplicación académica para supervisar el mantenimiento y la reparación de redes y plantas en el caso SEDAPAL. Reúne, por contrato y periodo, qué debía ejecutar el contratista, qué se comprobó en campo y qué resultado sustentó la conformidad técnica. Proyecto del curso SI604V de la Universidad Nacional de Ingeniería.
+
+**Administración del contrato** programa y contrasta. El **Supervisor de campo** registra la visita, la evidencia y el acta. El **Contratista** presenta el entregable y atiende observaciones. El **Área usuaria** firma y emite la conformidad. El proceso puede generar observaciones con plazo de subsanación, o una conformidad que habilita la derivación del expediente a Finanzas.
 
 ## Demostración publicada
 
 La demostración usa el contrato ficticio `SICTRAM-DEMO-001` y cinco adaptadores simulados. Seleccione **noviembre de 2026** para consultar el ensayo completo. Contiene el programa, la inspección con evidencia y acta, la evaluación favorable, el expediente y la conformidad emitida por Área Usuaria Demo. [Abrir SICTRAM](https://sictram.vercel.app/) · [Consultar la salud de la API](https://sictram-api.onrender.com/api/v1/salud)
 
-El guion incluye los cuatro perfiles, los archivos ficticios para repetir el flujo y las capturas del informe y de su firma en el historial. [Recorrido de cinco minutos](docs/recorrido-demo.md)
+El guion incluye los cuatro perfiles, los archivos ficticios para repetir el flujo y las capturas del informe y de su firma en el historial. [Recorrido de cinco minutos](docs/recorrido-demo.md) · [Guion por módulos](#guion-por-módulos)
 
 El perfil Supervisor de campo ve el contrato cuando Administración le asigna un tramo en **Programas**. Si aparece **Cargando periodo…**, espere a que arranque la API y use **Actualizar periodo**.
+
+## Requerimientos funcionales
+
+| Código | Requerimiento | Dónde se muestra | Prioridad |
+| --- | --- | --- | :---: |
+| RF-01 | Programar la supervisión con tramos, riesgo, frecuencia y responsable. | Programas | 1 |
+| RF-02 | Registrar la verificación en campo y el acta con fecha, tramo, actividad, supervisor y resultado. | Inspecciones | 1 |
+| RF-03 | Adjuntar evidencia con fecha, tramo, actividad y ejecutor material. | Inspecciones y Evidencias | 1 |
+| RF-04 | Validar los datos y la habilitación del ejecutor material. | Evidencias | 1 |
+| RF-05 | Contrastar lo ejecutado con el hecho verificable de cada obligación. | Evaluaciones | 1 |
+| RF-06 | Registrar observaciones con el documento afectado, la descripción, el plazo y el estado. | Inspecciones y Observaciones | 1 |
+| RF-07 | Comunicar la observación al contratista y registrar la fecha. | Observaciones | 2 |
+| RF-08 | Registrar la subsanación y programar una nueva verificación del alcance observado. | Observaciones e Inspecciones | 2 |
+| RF-09 | Registrar la penalidad aplicada, su monto y su sustento. | Penalidades | 2 |
+| RF-10 | Emitir el informe de conformidad con contrato, periodo, resultado y responsable. | Conformidades | 1 |
+| RF-11 | Contar el plazo desde la recepción del entregable y avisar antes de su vencimiento. | Expedientes y Resumen | 2 |
+| RF-12 | Consultar el estado del periodo y el historial de verificaciones, observaciones y subsanaciones. | Resumen e Historial | 3 |
+
+La prioridad 1 reúne las funciones indispensables para la conformidad, la 2 cubre el control del cumplimiento y la 3 corresponde a consulta y seguimiento.
+
+## Requerimientos no funcionales
+
+| Código | Requerimiento del diseño | Aplicación en la demo |
+| --- | --- | --- |
+| RNF-01 | Trabajo en campo sin conexión. | El navegador conserva inspecciones consultadas y una cola en IndexedDB. La API acepta reenvíos con la misma clave sin duplicar el registro. Se verificó el reenvío por HTTP. |
+| RNF-02 | Evidencia con fecha y ubicación confiables. | Se registran fecha, coordenadas y ejecutor material. El puerto GIS comprueba la ubicación con datos simulados y cada versión conserva su SHA-256. |
+| RNF-03 | Seguridad por roles. | La API autoriza cada operación y reserva `firmarInforme` al Área usuaria. |
+| RNF-04 | Interoperabilidad con el GIS. | `GeoRedPort` recibe el código del tramo y devuelve su ubicación o el estado de disponibilidad. |
+| RNF-05 | Interoperabilidad con el ERP. | `ErpPort` registra localmente la intención de descuento o devengado como pendiente de confirmación. |
+| RNF-06 | Cumplimiento normativo. | El backend aplica las guardas, plazos y topes modelados. Las reglas principales tienen pruebas de invariantes. |
+| RNF-07 | Registro no modificable con autor y fecha. | El historial muestra las transiciones y PostgreSQL protege la auditoría y las versiones de evidencia para que solo admitan inserciones. |
+| RNF-08 | Disponibilidad 24×7 como objetivo. | El entorno gratuito puede arrancar en frío o quedar pausado. La web muestra la espera y reintenta las lecturas de la API. |
+
+## Diagramas de diseño
+
+### Diagrama de clases
+
+Las 16 clases del dominio conectan el contrato y sus obligaciones con el programa, la inspección, el acta y los informes del periodo. El modelo muestra cómo la evaluación se apoya en actas y cómo la conformidad sustenta la valorización. [Fuente editable](docs/diagramas/clases.puml) · [Esquema Prisma](apps/api/prisma/schema.prisma)
+
+![Diagrama de clases de SICTRAM con las 16 entidades del dominio](docs/diagramas/clases.svg)
+
+### Diagrama de casos de uso
+
+Los cuatro roles se vinculan a los diez casos de uso. **CU-02** incluye el registro de evidencia **CU-03**. La consecuencia pactada **CU-10** extiende la gestión de observaciones **CU-06** cuando se cumplen las condiciones de aplicación. [Fuente editable](docs/diagramas/casos-de-uso.puml)
+
+![Diagrama de casos de uso de SICTRAM con actores, casos e integraciones](docs/diagramas/casos-de-uso.svg)
+
+### Diagrama de secuencia
+
+El recorrido agrupa las operaciones del programa, la verificación en campo y la emisión. PostgreSQL conserva la evidencia y las transiciones. El acta firmada y registrada habilita la evaluación y el Área usuaria emite la conformidad. [Fuente editable](docs/diagramas/secuencia.puml)
+
+![Secuencia desde la programación de la supervisión hasta la conformidad](docs/diagramas/secuencia.svg)
+
+### Diagrama de estados
+
+Cada máquina indica el estado del objeto, el evento que solicita el cambio y las condiciones que lo permiten. En el informe de conformidad, `firmarInforme()` lo lleva de **Pendiente de firma** a **Emitido** cuando la operación corresponde al Área usuaria.
+
+<img src="docs/diagramas/estados/13_informe_conformidad.png" alt="Diagrama de estados del Informe de conformidad" width="660">
+
+<details>
+<summary>Ver las 13 máquinas de estados del Taller N5</summary>
+
+| Objeto | Diagrama |
+| --- | --- |
+| Contrato | [Contrato](docs/diagramas/estados/01_contrato.png) |
+| Tramo de red | [Tramo de red](docs/diagramas/estados/02_tramo_red.png) |
+| Supervisor | [Supervisor](docs/diagramas/estados/03_supervisor.png) |
+| Programa de supervisión | [Programa de supervisión](docs/diagramas/estados/04_programa_supervision.png) |
+| Expediente de valorización | [Expediente de valorización](docs/diagramas/estados/05_expediente_valorizacion.png) |
+| Inspección de campo | [Inspección de campo](docs/diagramas/estados/06_inspeccion_campo.png) |
+| Evidencia digital | [Evidencia digital](docs/diagramas/estados/07_evidencia_digital.png) |
+| Acta de verificación | [Acta de verificación](docs/diagramas/estados/08_acta_verificacion.png) |
+| Informe de evaluación | [Informe de evaluación](docs/diagramas/estados/09_informe_evaluacion_servicio.png) |
+| Observación | [Observación](docs/diagramas/estados/10_observacion.png) |
+| Subsanación | [Subsanación](docs/diagramas/estados/11_subsanacion.png) |
+| Penalidad contractual | [Penalidad contractual](docs/diagramas/estados/12_penalidad_contractual.png) |
+| Informe de conformidad | [Informe de conformidad](docs/diagramas/estados/13_informe_conformidad.png) |
+
+</details>
+
+### Diagrama de despliegue
+
+Vercel sirve la web, Render ejecuta la API y Supabase aloja PostgreSQL. El navegador consulta la API por HTTPS. El backend usa una conexión PostgreSQL con TLS y ejecuta los cinco adaptadores simulados. [Fuente editable](docs/diagramas/despliegue.puml)
+
+![Despliegue de SICTRAM con navegador, Vercel, Render y Supabase](docs/diagramas/despliegue.svg)
+
+## Guion por módulos
+
+Abra la demo con **Administración del contrato** y seleccione **SICTRAM-DEMO-001** en **noviembre de 2026**. El caso de la exposición ya contiene una conformidad emitida.
+
+| Módulo | Qué explicar | Qué abrir o señalar |
+| --- | --- | --- |
+| **Resumen** | «Esta pantalla muestra cuánto avanzó la supervisión del contrato en el periodo». | Señale el contrato, el flujo del periodo y el origen **Simulado** de las fuentes. |
+| **Programas** | «La administración decide qué tramos revisar, con qué frecuencia y quién los supervisa». | Abra el programa, señale el riesgo y el responsable de `GIS-DEMO-001`, y ubique el estado **En ejecución**. |
+| **Inspecciones** | «El supervisor registra en campo el tramo, las obligaciones verificadas y el resultado». | Abra la ficha de `GIS-DEMO-001` y despliegue **Obligaciones asociadas**. Muestre el acta en esa misma ficha. |
+| **Evidencias** | «Cada archivo se conserva con su fecha, ejecutor y versión». | Abra `evidencia-campo.txt` y señale **Versión 1** y **Almacén de evidencias · Simulado**. |
+| **Evaluaciones** | «La administración contrasta el hecho verificable del contrato con lo que quedó registrado en el acta». | Abra **Ver contraste técnico** y muestre `OBL-DEMO-001` con resultado **Cumple**. |
+| **Observaciones** | «Si hay un hallazgo, se documenta y se comunica por la DEC. La subsanación da paso a una nueva verificación». | Abra la sección. Noviembre muestra **Sin observaciones registradas** porque la inspección del ensayo fue conforme. |
+| **Expedientes** | «Al recibir el entregable se registra el monto solicitado y empieza el plazo de revisión». | En la ficha, señale el monto de S/ 1 200,50, la fecha de recepción y **Vence revisión**. |
+| **Conformidades** | «Administración prepara el sustento y el Área usuaria emite el informe». | Abra **Ver informe** y muestre el importe aprobado, el resultado **Conforme** y quién lo emitió. |
+| **Penalidades** | «Una penalidad se sustenta y el tope se comprueba al aplicarla. El registro en el ERP es simulado». | Abra el módulo y señale el acumulado de la demo. La inspección conforme del ensayo no generó penalidades. |
+| **Historial** | «Podemos reconstruir quién ejecutó una transición, cuándo y qué estado cambió». | Busque `firmarInforme` y muestre **Pendiente de firma → Emitido** y **Área Usuaria Demo**. |
+
+Para repetir en vivo la creación del programa, la captura de evidencia y la emisión con los cuatro perfiles, siga los pasos del ensayo. [Recorrido de cinco minutos](docs/recorrido-demo.md)
 
 ## Arranque local
 

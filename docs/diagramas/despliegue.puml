@@ -1,0 +1,35 @@
+@startuml
+title SICTRAM · Despliegue de demostración
+skinparam defaultFontName Arial
+skinparam shadowing false
+skinparam nodeBackgroundColor #F2F8FB
+skinparam nodeBorderColor #244864
+skinparam ArrowColor #315875
+skinparam linetype polyline
+
+node "Dispositivo del usuario" {
+  artifact "Navegador\nWeb SICTRAM" as Navegador
+  database "IndexedDB\nCola de trabajo de campo" as Cola
+}
+
+cloud "Vercel" {
+  artifact "Frontend Next.js\napps/web" as Frontend
+}
+
+cloud "Render" {
+  node "Servicio web Node.js" {
+    artifact "Backend Express y Prisma\napps/api" as Backend
+    component "Adaptadores simulados\nRNP, Pladicop, GIS, ERP\ny almacén de evidencias" as Puertos
+  }
+}
+
+cloud "Supabase" {
+  database "PostgreSQL\nDatos, evidencias y auditoría" as DB
+}
+
+Navegador -right- Cola : guarda capturas
+Navegador -down-> Frontend : HTTPS, carga de la web
+Navegador -down-> Backend : HTTPS, API /api/v1
+Backend -right- Puertos : interfaces del dominio
+Backend -down-> DB : PostgreSQL con TLS\nmediante el pooler de sesión
+@enduml

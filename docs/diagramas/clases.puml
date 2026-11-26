@@ -1,0 +1,107 @@
+@startuml
+title SICTRAM · Modelo de clases
+skinparam defaultFontName Arial
+skinparam shadowing false
+skinparam classBackgroundColor #F2F8FB
+skinparam classBorderColor #244864
+skinparam ArrowColor #315875
+hide empty members
+hide circle
+
+class Contratista {
+  ruc: String
+  razonSocial: String
+}
+class Contrato {
+  numeroContrato: String
+  montoVigente: Decimal
+  estado: EstadoContrato
+}
+class TipoTramoRed {
+  codigoTipoTramo: String
+  materialTuberia: String
+}
+class TramoRed {
+  codigoTramoGIS: String
+  estadoOperativo: EstadoTramoRed
+}
+class ProgramaSupervision {
+  codigoPrograma: String
+  periodoEvaluado: String
+  estado: EstadoProgramaSupervision
+}
+class Supervisor {
+  nombres: String
+  estadoDisponibilidad: EstadoSupervisor
+}
+class ObligacionContractual {
+  codigoObligacion: String
+  hechoVerificable: String
+  criterioAceptacion: String
+}
+class InspeccionCampo {
+  codigoInspeccion: String
+  fechaHoraReal: DateTime
+  resultadoGlobal: String
+}
+class EvidenciaDigital {
+  codigoEvidencia: String
+  estado: EstadoEvidenciaDigital
+}
+class ActaVerificacion {
+  numeroActa: String
+  resultado: String
+  hashDigital: String
+}
+class InformeEvaluacionServicio {
+  codigoInforme: String
+  periodoEvaluado: String
+  resultadoEvaluacion: String
+}
+class Observacion {
+  codigoObservacion: String
+  documentoAfectado: String
+  plazoSubsanacion: DateTime
+}
+class Subsanacion {
+  codigoSubsanacion: String
+  descripcionCorreccion: String
+  estadoValidacion: EstadoSubsanacion
+}
+class PenalidadContractual {
+  codigoPenalidad: String
+  montoPenalidad: Decimal
+  sustentoLegal: String
+}
+class InformeConformidad {
+  codigoInforme: String
+  montoFinalAprobado: Decimal
+  estado: EstadoInformeConformidad
+}
+class ExpedienteValorizacion {
+  codigoExpediente: String
+  fechaRecepcion: DateTime
+  estadoExpediente: EstadoExpedienteValorizacion
+}
+
+Contratista "1" -- "0..*" Contrato
+Contrato "1" -- "0..*" ProgramaSupervision
+Contrato "1" -- "0..*" TramoRed
+Contrato "1" -- "0..*" ObligacionContractual
+Contrato "1" -- "0..*" InformeEvaluacionServicio
+Contrato "1" -- "0..*" PenalidadContractual
+TipoTramoRed "1" -- "0..*" TramoRed
+ProgramaSupervision "1" -- "0..*" InspeccionCampo
+TramoRed "1" -- "0..*" InspeccionCampo
+Supervisor "1" -- "0..*" InspeccionCampo
+InspeccionCampo "0..*" -- "0..*" ObligacionContractual : verifica
+InspeccionCampo "1" -- "0..*" EvidenciaDigital
+InspeccionCampo "1" -- "0..1" ActaVerificacion
+InspeccionCampo "1" -- "0..*" Observacion
+ActaVerificacion "0..*" -- "0..*" InformeEvaluacionServicio : sustenta
+Observacion "1" -- "0..*" Subsanacion
+Observacion "0..1" -- "0..*" PenalidadContractual
+InformeEvaluacionServicio "1" -- "0..*" InformeConformidad
+InformeEvaluacionServicio "1" -- "0..*" ExpedienteValorizacion
+InformeConformidad "0..1" -- "0..*" ExpedienteValorizacion : sustenta
+@enduml
