@@ -1,4 +1,4 @@
-import { randomUUID } from "node:crypto";
+import { createHash, randomUUID } from "node:crypto";
 import type { Request, Response, Router } from "express";
 import { z } from "zod";
 import { Prisma, type PrismaClient, type Rol } from "../generated/prisma/client.js";
@@ -148,6 +148,31 @@ function conParametros(solicitud: Request) {
 
 export type Parametros = ReturnType<typeof conParametros>;
 
+const sincronizables = new Set([
+  "/inspecciones/:id/iniciarInspeccion", "/inspecciones/:id/terminarCaptura",
+  "/inspecciones/:id/sincronizar", "/inspecciones/:id/evidencias",
+  "/inspecciones/:id/registrarImpedimento", "/evidencias/:id/adjuntarNuevaVersion",
+]);
+
+async function ejecutarComando<B>(
+  ctx: Contexto, clave: string, destino: string, body: B, ejecutar: () => Promise<unknown>,
+) {
+  const huella = createHash("sha256").update(JSON.stringify([destino, body])).digest("hex");
+  const actorId = ctx.actor.id;
+  const previo = await ctx.tx.comandoSinConexion.findUnique({ where: { actorId_clave: { actorId, clave } } });
+  if (previo) {
+    if (previo.huella !== huella) throw new ErrorApi(409, "RNF-01 — la clave identifica otro comando.", "RNF-01-COMANDO");
+    return previo.respuesta;
+  }
+  const respuesta = await ejecutar();
+  if (!(respuesta instanceof RechazoPersistido)) {
+    await ctx.tx.comandoSinConexion.create({
+      data: { actorId, clave, huella, respuesta: JSON.parse(JSON.stringify(respuesta)) as Prisma.InputJsonValue },
+    });
+  }
+  return respuesta;
+}
+
 async function transaccion<T>(db: PrismaClient, ejecutar: (tx: Prisma.TransactionClient) => Promise<T>): Promise<T> {
   for (let intento = 0; ; intento++) {
     try {
@@ -191,7 +216,11 @@ export function crearRutas(router: Router, db: PrismaClient, config: {
       router.post(ruta, async (solicitud, respuesta) => {
         const { cuenta, parametros } = actor(solicitud, respuesta, roles);
         const body = esquema.parse(solicitud.body ?? {});
-        const resultado = await conContexto(cuenta, ruta, parametros, (ctx) => ejecutar(ctx, parametros, body));
+        const cabecera = solicitud.get("Idempotency-Key");
+        const clave = cabecera && sincronizables.has(ruta) ? identificador.parse(cabecera) : undefined;
+        const resultado = await conContexto(cuenta, ruta, parametros, (ctx) =>
+          clave ? ejecutarComando(ctx, clave, solicitud.path, body, () => ejecutar({ ...ctx, solicitudId: clave }, parametros, body))
+            : ejecutar(ctx, parametros, body));
         if (resultado instanceof RechazoPersistido) {
           const { error, datos } = resultado;
           respuesta.status(error.estado).json({ codigo: error.codigo, mensaje: error.message, datos });

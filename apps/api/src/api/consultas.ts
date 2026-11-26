@@ -18,7 +18,10 @@ async function periodoVisible(ctx: Contexto, contratoId: string, periodo: string
     },
   });
   const evaluaciones = ctx.actor.rol === CAMPO ? [] : await ctx.tx.informeEvaluacionServicio.findMany({
-    where: delPrograma, include: { conformidades: true, expedientes: true },
+    where: delPrograma, include: {
+      conformidades: { include: { emisor: { select: { nombre: true } } } },
+      expedientes: true, actas: { select: { actaId: true } },
+    },
   });
   const penalidades = ctx.actor.rol === CAMPO ? [] : await ctx.tx.penalidadContractual.findMany({
     where: { contratoId, observacion: { inspeccion: { programa: { periodoEvaluado: periodo } } } },

@@ -34,7 +34,7 @@ export function crearAplicacion(db: PrismaClient, config: Configuracion) {
     if (solicitud.headers.origin === config.origenWeb) {
       respuesta.set("Access-Control-Allow-Origin", config.origenWeb);
       respuesta.set("Access-Control-Allow-Methods", "GET, POST, OPTIONS");
-      respuesta.set("Access-Control-Allow-Headers", "Authorization, Content-Type");
+      respuesta.set("Access-Control-Allow-Headers", "Authorization, Content-Type, Idempotency-Key");
       respuesta.vary("Origin");
     }
     if (solicitud.method === "OPTIONS") {
@@ -59,6 +59,8 @@ export function crearAplicacion(db: PrismaClient, config: Configuracion) {
       almacenEvidencias: config.almacen ?? almacenSimulado(tx, config.jwtSecret),
     }),
   });
+  rutas.get("/capacidades", ["administracion_contrato", "supervisor_campo", "area_usuaria", "contratista"],
+    async () => ({ relojDemostracion, perfil: config.perfil }));
   instalarConsultas(rutas);
   instalarIntegraciones(rutas);
   instalarRelojes(rutas, relojDemostracion);

@@ -514,6 +514,15 @@ model ArchivoEvidenciaSimulado {
   creadoEn  DateTime @default(now()) @db.Timestamptz(3)
 }
 
+model ComandoSinConexion {
+  actorId      String   @db.Uuid
+  clave        String   @db.Uuid
+  huella       String
+  respuesta    Json
+  registradoEn DateTime @default(now()) @db.Timestamptz(3)
+  @@id([actorId, clave])
+}
+
 model RelojDemostracion {
   entidad    String
   entidadId  String @db.Uuid

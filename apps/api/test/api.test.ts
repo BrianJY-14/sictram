@@ -36,10 +36,11 @@ test("Los diez casos de uso atraviesan HTTP, roles, máquinas, PostgreSQL y audi
     assert.ok(direccion && typeof direccion === "object");
     const base = `http://127.0.0.1:${direccion.port}/api/v1`;
 
-    async function solicitud<T>(ruta: string, token?: string, datos?: unknown, esperado = 200): Promise<T> {
+    async function solicitud<T>(ruta: string, token?: string, datos?: unknown, esperado = 200, claveComando?: string): Promise<T> {
       const headers: Record<string, string> = {};
       if (token) headers.Authorization = `Bearer ${token}`;
       if (datos !== undefined) headers["Content-Type"] = "application/json";
+      if (claveComando) headers["Idempotency-Key"] = claveComando;
       const respuesta = await fetch(base + ruta, {
         method: datos === undefined ? "GET" : "POST", headers,
         body: datos === undefined ? undefined : JSON.stringify(datos),
@@ -121,12 +122,28 @@ test("Los diez casos de uso atraviesan HTTP, roles, máquinas, PostgreSQL y audi
     async function completarCampo(inspeccion: Registro, resultado: "conforme" | "hallazgos", primera: boolean) {
       const url = `/inspecciones/${inspeccion.id}`;
       await solicitud(`${url}/iniciarInspeccion`, campo, {});
-      await solicitud(`${url}/terminarCaptura`, campo, {
+      const captura = {
         fechaHoraReal: new Date(Date.now() - 1000).toISOString(), latitud: -12.12, longitud: -77.02, sinConexion: primera,
-      });
-      if (primera) await solicitud(`${url}/sincronizar`, campo, {});
+      };
+      if (primera) {
+        const claveComando = randomUUID();
+        const guardada = await solicitud<Registro>(`${url}/terminarCaptura`, campo, captura, 200, claveComando);
+        assert.deepEqual(await solicitud(`${url}/terminarCaptura`, campo, captura, 200, claveComando), guardada);
+        const conflicto = await solicitud<{ codigo: string }>(`${url}/terminarCaptura`, campo, {
+          ...captura, latitud: -12.11,
+        }, 409, claveComando);
+        assert.equal(conflicto.codigo, "RNF-01-COMANDO");
+        assert.equal(await db.auditoriaTransicion.count({
+          where: { entidadId: inspeccion.id, evento: "terminarCaptura" },
+        }), 1);
+        await solicitud(`${url}/sincronizar`, campo, {});
+      } else {
+        await solicitud(`${url}/terminarCaptura`, campo, captura);
+      }
       const metadatos = archivo("campo", primera ? rucVencido : rucVigente);
-      const evidencia = await solicitud<Registro>(`${url}/evidencias`, campo, metadatos, 201);
+      const claveCarga = randomUUID();
+      const evidencia = await solicitud<Registro>(`${url}/evidencias`, campo, metadatos, 201, claveCarga);
+      assert.equal((await solicitud<Registro>(`${url}/evidencias`, campo, metadatos, 201, claveCarga)).id, evidencia.id);
       const urlEvidencia = `/evidencias/${evidencia.id}`;
       if (primera) {
         await solicitud(`${urlEvidencia}/validarEvidencia`, campo, {}, 403);
