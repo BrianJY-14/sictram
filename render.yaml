@@ -12,14 +12,14 @@ services:
     envVars:
       - key: NODE_VERSION
         value: "24"
-      - key: NODE_EXTRA_CA_CERTS
-        value: /opt/render/project/src/apps/api/certificados/supabase-ca.crt
       - key: DATABASE_URL
         sync: false
       - key: JWT_SECRET
         generateValue: true
       - key: DEMO_PASSWORD
         sync: false
+      - key: WEB_ORIGIN
+        value: https://sictram.vercel.app
       - key: SICTRAM_PERFIL
         value: demo
       - key: REGISTRO_PROVEEDORES_ADAPTADOR

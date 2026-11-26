@@ -5,6 +5,7 @@ import { PrismaClient } from "./generated/prisma/client.js";
 import { crearAplicacion } from "./api/aplicacion.js";
 import { almacenSupabase } from "./api/almacen-evidencias.js";
 import { erpSimulado, geoRedSimulado, portalContratacionesSimulado, registroProveedoresSimulado } from "./api/puertos-simulados.js";
+import { conexionPostgres } from "./postgres.js";
 
 const entorno = Object.fromEntries(Object.entries(process.env).filter(([, valor]) => valor !== ""));
 
@@ -26,7 +27,7 @@ const config = z.object({
   PORT: z.coerce.number().int().min(1).max(65535).default(4000),
 }).parse(entorno, { reportInput: false });
 
-const db = new PrismaClient({ adapter: new PrismaPg({ connectionString: config.DATABASE_URL }) });
+const db = new PrismaClient({ adapter: new PrismaPg({ connectionString: conexionPostgres(config.DATABASE_URL) }) });
 let almacen;
 if (config.ALMACEN_EVIDENCIAS_ADAPTADOR === "supabase") {
   const { SUPABASE_URL, SUPABASE_STORAGE_BUCKET, SUPABASE_SERVICE_ROLE_KEY } = config;

@@ -3,13 +3,14 @@ import { randomBytes, scryptSync } from "node:crypto";
 import { PrismaPg } from "@prisma/adapter-pg";
 import { z } from "zod";
 import { PrismaClient } from "../src/generated/prisma/client.js";
+import { conexionPostgres } from "../src/postgres.js";
 
 const { DATABASE_URL, DEMO_PASSWORD } = z.object({
   DATABASE_URL: z.url(),
   DEMO_PASSWORD: z.string().min(12),
 }).parse(process.env, { reportInput: false });
 
-const prisma = new PrismaClient({ adapter: new PrismaPg({ connectionString: DATABASE_URL }) });
+const prisma = new PrismaClient({ adapter: new PrismaPg({ connectionString: conexionPostgres(DATABASE_URL) }) });
 const numeroContrato = "SICTRAM-DEMO-001";
 
 function protegerClave(clave: string): string {
