@@ -174,11 +174,21 @@ test("Los diez casos de uso atraviesan HTTP, roles, máquinas, PostgreSQL y audi
     await solicitud(`${urlConformidad}/comprobarResponsabilidad`, admin, {}, 409);
 
     const fechaVencida = new Date(Date.now() - 2 * 86_400_000);
-    const incumplimiento = await db.observacion.create({ data: {
+    const crearIncumplimiento = () => db.observacion.create({ data: {
       codigoObservacion: "PRUEBA-PEN-" + randomUUID(), descripcion: "Incumplimiento simulado", documentoAfectado: "Entregable",
       dependenciaComunicante: "DEC", inspeccionId: primera.id, plazoSubsanacion: fechaVencida, plazoInicial: fechaVencida,
       estado: "vencidaConIncumplimiento",
     } });
+    const incumplimientoMora = await crearIncumplimiento();
+    const mora = await solicitud<Registro>(`/observaciones/${incumplimientoMora.id}/iniciarPenalidad`, admin, { tipoPenalidad: "mora" }, 201);
+    const urlMora = `/penalidades/${mora.id}`;
+    await solicitud(`${urlMora}/evaluarPenalidad`, admin, {});
+    await solicitud(`${urlMora}/validarMontoYSustento`, admin, { sustentoLegal: "TDR de prueba" }, 422);
+    const moraSustentada = await solicitud<{ montoCalculado: string }>(`${urlMora}/validarMontoYSustento`, admin, {
+      sustentoLegal: "TDR de prueba", baseMora: { monto: "120000.00", plazoDias: 60, diasMora: 2 },
+    });
+    assert.equal(Number(moraSustentada.montoCalculado), 1000);
+    const incumplimiento = await crearIncumplimiento();
     const penalidad = await solicitud<Registro>(`/observaciones/${incumplimiento.id}/iniciarPenalidad`, admin, { tipoPenalidad: "otra_pactada" }, 201);
     const urlPenalidad = `/penalidades/${penalidad.id}`;
     await solicitud(`${urlPenalidad}/evaluarPenalidad`, admin, {});

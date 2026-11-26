@@ -1,6 +1,6 @@
 import { randomUUID } from "node:crypto";
 import { z } from "zod";
-import { EstadoContrato, EstadoObservacion, EstadoPenalidadContractual, EstadoSubsanacion } from "../generated/prisma/client.js";
+import { EstadoContrato, EstadoObservacion, EstadoPenalidadContractual, EstadoSubsanacion, Prisma } from "../generated/prisma/client.js";
 import { after, contrato as cicloContrato, finalizacion, observacion, operacion, penalidadContractual, senal, subsanacion } from "../dominio/index.js";
 import { calcularMonto } from "../dominio/montos.js";
 import {
@@ -92,33 +92,40 @@ export function instalarObservaciones(rutas: Rutas) {
     } });
   }, 201);
 
-  const calculo = z.object({ sustentoLegal: texto.optional(), montoPactado: dinero.optional(), referenciaERP: texto.optional() });
+  const calculo = z.object({
+    sustentoLegal: texto.optional(), montoPactado: dinero.optional(), referenciaERP: texto.optional(),
+    baseMora: z.object({ monto: dinero, plazoDias: enteroPositivo, diasMora: enteroPositivo }).optional(),
+  });
   for (const accion of ["evaluarPenalidad", "validarMontoYSustento", "aprobarAplicacion", "registrarEnERP", "conservarHistorial", "archivarDecision"]) {
     rutas.post(`/penalidades/:id/${accion}`, [ADMIN], calculo, async (ctx, p, body) => {
       const penalidad = existe(await ctx.tx.penalidadContractual.findUnique({ where: { id: p.id }, include: { observacion: true } }), "Penalidad");
       const contrato = await contratoVisible(ctx, penalidad.contratoId);
+      const montoVigente = centimos(contrato.montoVigente);
+      const acumuladoAplicado = centimos(contrato.montoPenalidadesAcumuladas);
+      const sinSaldo = accion === "validarMontoYSustento" && acumuladoAplicado === montoVigente / 10n;
       let montoCalculado = penalidad.montoCalculado ? centimos(penalidad.montoCalculado) : undefined;
-      if (accion === "validarMontoYSustento") {
+      let sustento: string | undefined;
+      if (accion === "validarMontoYSustento" && !sinSaldo) {
         exigir(body.sustentoLegal, 422, "RN-08: adjunte el sustento de la penalidad pactada.");
+        sustento = body.sustentoLegal;
         if (penalidad.tipoPenalidad === "mora") {
           const inicioMora = penalidad.observacion?.plazoInicial ?? penalidad.observacion?.plazoSubsanacion;
-          exigir(inicioMora, 409, "Art. 120.1 del reglamento: no se conoce el inicio de la mora.");
-          const fechaCorte = Math.max(0, Math.ceil((ctx.ahora.getTime() - inicioMora.getTime()) / DIA));
-          const plazo = Math.floor((contrato.fechaFin.getTime() - contrato.fechaInicio.getTime()) / DIA) + 1;
-          exigir(plazo > 0 && fechaCorte > 0, 409, "Art. 120.1 del reglamento: falta plazo o mora computable.");
-          const { numerador, denominador } = calcularMonto(centimos(contrato.montoVigente), BigInt(plazo));
-          montoCalculado = (numerador * BigInt(fechaCorte)) / denominador;
+          exigir(inicioMora && inicioMora < ctx.ahora, 409, "Art. 120.1 del reglamento: no consta un plazo vencido.");
+          exigir(body.baseMora, 422, "Art. 120.1 del reglamento: indique el monto base, el plazo y los días de mora del sustento.");
+          const base = body.baseMora;
+          const { numerador, denominador } = calcularMonto(centimos(new Prisma.Decimal(base.monto)), BigInt(base.plazoDias));
+          montoCalculado = (numerador * BigInt(base.diasMora)) / denominador;
+          exigir(montoCalculado <= 999_999_999_999_999_999n, 422, "Art. 120.1 del reglamento: el cálculo excede el rango monetario admitido.");
+          sustento += `\nMonto base ${base.monto}, plazo de ${base.plazoDias} días y ${base.diasMora} días de mora desde ${inicioMora.toISOString()}.`;
         } else {
           exigir(body.montoPactado, 422, "RN-08: indique el importe sustentado en el contrato.");
-          const [soles, decimales = ""] = body.montoPactado.split(".");
-          montoCalculado = BigInt(soles) * 100n + BigInt(decimales.padEnd(2, "0"));
+          montoCalculado = centimos(new Prisma.Decimal(body.montoPactado));
         }
       }
       if (accion === "registrarEnERP" && ctx.perfil === "real") exigir(body.referenciaERP, 422, "RNF-05: registre la referencia de la operación en el ERP.");
-      const montos = { montoVigente: centimos(contrato.montoVigente), acumuladoAplicado: centimos(contrato.montoPenalidadesAcumuladas), montoCalculado };
-      const sinSaldo = accion === "validarMontoYSustento" && montos.acumuladoAplicado === montos.montoVigente / 10n;
+      const montos = { montoVigente, acumuladoAplicado, montoCalculado };
       const cambio = await paso(ctx, penalidadContractual, penalidad.id, penalidad, sinSaldo ? finalizacion : operacion(accion), {
-        montos, sustentoLegal: body.sustentoLegal ?? penalidad.sustentoLegal ?? undefined,
+        montos, sustentoLegal: sustento ?? penalidad.sustentoLegal ?? undefined,
         incumplimientoPersiste: penalidad.observacion?.estado === "vencidaConIncumplimiento",
         relojSubsanacion: { ahora: ctx.ahora, vence: penalidad.observacion?.plazoSubsanacion ?? undefined },
       });
@@ -130,7 +137,7 @@ export function instalarObservaciones(rutas: Rutas) {
       }
       return ctx.tx.penalidadContractual.update({ where: { id: penalidad.id }, data: {
         ...nuevoEstado(EstadoPenalidadContractual, penalidad.estado, cambio.siguiente, ctx.ahora),
-        montoCalculado: montoCalculado === undefined ? undefined : importe(montoCalculado), sustentoLegal: body.sustentoLegal,
+        montoCalculado: montoCalculado === undefined ? undefined : importe(montoCalculado), sustentoLegal: sustento,
         referenciaERP: accion === "registrarEnERP" ? body.referenciaERP : undefined,
         montoPenalidad: monto === undefined ? undefined : importe(monto), fechaAplicacion: monto === undefined ? undefined : ctx.ahora,
       } });
