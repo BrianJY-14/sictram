@@ -1,5 +1,6 @@
 import { ADMIN, AREA, CAMPO, CONTRATISTA, type Contexto, contratoVisible, LECTORES, type Rutas } from "./comun.js";
-import { vencimientoRevision } from "./valorizaciones.js";
+import { ahoraDe, vencimientoRevision } from "./relojes.js";
+import { consultarPuerto } from "./disponibilidad.js";
 
 async function periodoVisible(ctx: Contexto, contratoId: string, periodo: string) {
   const contrato = await contratoVisible(ctx, contratoId);
@@ -22,17 +23,32 @@ async function periodoVisible(ctx: Contexto, contratoId: string, periodo: string
   const penalidades = ctx.actor.rol === CAMPO ? [] : await ctx.tx.penalidadContractual.findMany({
     where: { contratoId, observacion: { inspeccion: { programa: { periodoEvaluado: periodo } } } },
   });
-  return { contrato, periodo, programas, inspecciones, penalidades, evaluaciones: evaluaciones.map((evaluacion) => ({
-    ...evaluacion, expedientes: evaluacion.expedientes.map((expediente) => {
+  const evaluacionesConPlazos = [];
+  for (const evaluacion of evaluaciones) {
+    const expedientes = [];
+    for (const expediente of evaluacion.expedientes) {
       const venceRevisionEn = vencimientoRevision(expediente);
-      const restante = venceRevisionEn.getTime() - ctx.ahora.getTime();
+      const ahora = await ahoraDe(ctx, "ExpedienteValorizacion", expediente.id);
+      const restante = venceRevisionEn.getTime() - ahora.getTime();
       const pendiente = !expediente.conformidadId && !expediente.cerradoEn
         && ["recepcionado", "enRevisionDocumental", "enEvaluacionTecnica"].includes(expediente.estadoExpediente);
       const avisoProximoVencimiento = pendiente && restante > 0
         && !!ctx.avisoConformidadHoras && restante <= ctx.avisoConformidadHoras * 3_600_000;
-      return { ...expediente, venceRevisionEn, avisoProximoVencimiento, plazoVencido: pendiente && restante <= 0 };
-    }),
-  })) };
+      expedientes.push({ ...expediente, venceRevisionEn, avisoProximoVencimiento, plazoVencido: pendiente && restante <= 0 });
+    }
+    evaluacionesConPlazos.push({ ...evaluacion, expedientes });
+  }
+  const intenciones = await ctx.tx.intencionErpLocal.findMany({ where: { recursoId: { in: [
+    ...penalidades.map((penalidad) => penalidad.id),
+    ...evaluaciones.flatMap((evaluacion) => evaluacion.expedientes.map((expediente) => expediente.id)),
+  ] } } });
+  const pladicop = await consultarPuerto("Pladicop", () => ctx.puertos.portalContrataciones.consultarContrato(contrato.numeroContrato));
+  const gis = await Promise.all([...new Set(inspecciones.map((inspeccion) => inspeccion.tramo.codigoTramoGIS))]
+    .map((codigo) => consultarPuerto("GIS", () => ctx.puertos.geoRed.consultarTramo(codigo))));
+  return {
+    contrato, periodo, programas, inspecciones, penalidades, evaluaciones: evaluacionesConPlazos,
+    fuentes: { pladicop, gis, erp: { origen: "ERP", modo: "simulado", estado: "disponible", dato: intenciones } },
+  };
 }
 
 export function instalarConsultas(rutas: Rutas) {
@@ -52,7 +68,12 @@ export function instalarConsultas(rutas: Rutas) {
     const ejecutorTitular = await ctx.tx.contratista.findUniqueOrThrow({
       where: { id: contrato.contratistaId }, select: { ruc: true, razonSocial: true },
     });
-    return { contrato, tramos, obligaciones, supervisores, ejecutorTitular };
+    const fuentes = {
+      pladicop: await consultarPuerto("Pladicop", () => ctx.puertos.portalContrataciones.consultarContrato(contrato.numeroContrato)),
+      rnp: await consultarPuerto("RNP", () => ctx.puertos.registroProveedores.consultar(ejecutorTitular.ruc)),
+      gis: await Promise.all(tramos.map((tramo) => consultarPuerto("GIS", () => ctx.puertos.geoRed.consultarTramo(tramo.codigoTramoGIS)))),
+    };
+    return { contrato, tramos, obligaciones, supervisores, ejecutorTitular, fuentes };
   });
 
   rutas.get("/contratos/:id/periodos/:periodo", LECTORES, async (ctx, p) => periodoVisible(ctx, p.id!, p.periodo!));

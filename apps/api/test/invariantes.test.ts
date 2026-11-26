@@ -6,7 +6,8 @@ import {
   operacion, penalidadContractual, programaSupervision, type Estado, type Resultado, senal,
   subsanacion, transicionar,
 } from "../src/dominio/index.js";
-import { anexarVersion } from "../src/dominio/evidencia-digital.js";
+import { anexarVersion, revisarEvidencia, verificarRnp } from "../src/dominio/evidencia-digital.js";
+import type { RegistroProveedoresPort } from "../src/dominio/puertos.js";
 import { calcularMonto } from "../src/dominio/montos.js";
 import { plazoSubsanacionValido } from "../src/dominio/observacion.js";
 
@@ -33,6 +34,7 @@ function llega(resultado: Resultado, esperado: Estado) {
 function rechaza(resultado: Resultado, referencia: RegExp) {
   if (resultado.aceptado) assert.fail("Se aceptó una transición prohibida.");
   assert.match(resultado.motivo, referencia);
+  assert.match(resultado.codigo, /^(RNF?-|RF-|ART-|INV-|MODELO-)/);
 }
 
 test("1. Programar requiere un programa aprobado y en ejecución", () => {
@@ -196,7 +198,7 @@ test("8. Una inspección no verificable queda cerrada y sólo se reprograma en o
   assert.deepEqual(cierre.efectos, [
     { tipo: "accion", nombre: "programarInspeccion", datos: { inspeccionId: "nueva", inspeccionAnteriorId: "original" } },
   ]);
-  rechaza(transicionar(inspeccionCampo, FIN, operacion("iniciarInspeccion"), contexto), /transición no permitida/);
+  rechaza(transicionar(inspeccionCampo, FIN, operacion("iniciarInspeccion"), contexto), /Modelo de estados vigente, sección 6/);
   llega(transicionar(inspeccionCampo, INICIO, operacion("programarInspeccion"), contexto), "Programada");
 });
 
@@ -245,4 +247,37 @@ test("10. El informe no se archiva antes de un año ni antes de un plazo de resp
   llega(transicionar(informeConformidad, "Archivado", operacion("archivarInforme"), {
     fechaHoraEmision, ahora: cumpleMinimo,
   }), FIN);
+});
+
+test("11. RN-04 impide validar evidencia de un subcontratista sin RNP vigente", async () => {
+  const fechaCaptura = fecha("2026-11-18T14:00:00Z");
+  const ruc = "20900000024";
+  const ficha = {
+    ruc, razonSocial: "Subcontratista simulado", vigenteDesde: "2020-01-01", vigenteHasta: "2024-12-31", impedido: false,
+  };
+  let consultas = 0;
+  const rnp: RegistroProveedoresPort = {
+    async consultar(solicitado) {
+      assert.equal(solicitado, ruc);
+      consultas++;
+      return { origen: "RNP", modo: "simulado", estado: "disponible", dato: ficha };
+    },
+  };
+  const vencido = await verificarRnp(rnp, ruc, fechaCaptura);
+  const c = { fechaCaptura, tramoId: "tramo", actividadEjecutada: "Mantenimiento", identificacionEjecutor: ruc,
+    ubicacionVerificada: true, ejecutor: { tipo: "subcontratista" as const, autorizado: true, vigente: vencido.vigente } };
+  assert.equal(consultas, 1);
+  assert.equal(revisarEvidencia(c), false);
+  llega(transicionar(evidenciaDigital, "En validación", finalizacion, c), "Observada");
+  const vencidoAlRevisar = await verificarRnp(rnp, ruc, fecha("2024-12-15T15:00:00Z"), fechaCaptura);
+  assert.equal(vencidoAlRevisar.vigente, false);
+
+  const vigente = await verificarRnp({
+    async consultar() {
+      return { origen: "RNP", modo: "simulado", estado: "disponible", dato: { ...ficha, vigenteHasta: "2099-12-31" } };
+    },
+  }, ruc, fechaCaptura);
+  llega(transicionar(evidenciaDigital, "En validación", finalizacion, {
+    ...c, ejecutor: { ...c.ejecutor, vigente: vigente.vigente },
+  }), "Validada");
 });

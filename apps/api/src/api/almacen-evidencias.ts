@@ -1,12 +1,8 @@
 import { z } from "zod";
 import { ErrorApi, exigir } from "./comun.js";
+import type { AlmacenEvidenciasPort } from "../dominio/puertos.js";
 
-export interface AlmacenEvidencias {
-  guardar(clave: string, contenido: Uint8Array<ArrayBuffer>, mime: string): Promise<void>;
-  firmar(clave: string, segundos: number): Promise<string>;
-}
-
-export function almacenSupabase(proyecto: string, bucket: string, secreto: string): AlmacenEvidencias {
+export function almacenSupabase(proyecto: string, bucket: string, secreto: string): AlmacenEvidenciasPort {
   const api = new URL("/storage/v1", proyecto);
   const ruta = (clave: string) => [bucket, ...clave.split("/")].map(encodeURIComponent).join("/");
   const headers = { apikey: secreto, Authorization: `Bearer ${secreto}` };
@@ -23,6 +19,7 @@ export function almacenSupabase(proyecto: string, bucket: string, secreto: strin
   }
 
   return {
+    modo: "real",
     async guardar(clave, contenido, mime) {
       const respuesta = await pedir(`/object/${ruta(clave)}`, {
         method: "POST", body: contenido, headers: { "Content-Type": mime, "x-upsert": "false" },

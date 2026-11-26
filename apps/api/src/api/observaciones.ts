@@ -8,7 +8,8 @@ import {
   exigir, existe, importe, instante, nuevoEstado, paso, type Rutas, texto, vacio,
 } from "./comun.js";
 import { cargarInspeccion } from "./supervision.js";
-import { vencimientoRevision } from "./valorizaciones.js";
+import { ahoraDe, vencimientoRevision } from "./relojes.js";
+import { prepararErp } from "./integraciones.js";
 
 const DIA = 86_400_000;
 
@@ -22,15 +23,18 @@ export function instalarObservaciones(rutas: Rutas) {
   for (const accion of ["notificarContratista", "iniciarPlazo", "comprobarVencimiento", "otorgarPeriodoAdicional", "archivarObservacion"]) {
     rutas.post(`/observaciones/:id/${accion}`, [ADMIN], z.object({ vence: instante.optional() }), async (ctx, p, datos) => {
       const { registro, inspeccion } = await cargarObservacion(ctx, p.id!);
+      if (accion === "comprobarVencimiento" && registro.estado === "vencidaConIncumplimiento") return registro;
+      const ahoraObservacion = await ahoraDe(ctx, "Observacion", registro.id);
       const expediente = await ctx.tx.expedienteValorizacion.findFirst({
         where: { evaluacion: { contratoId: inspeccion.contratoId, periodoEvaluado: inspeccion.programa.periodoEvaluado } },
         orderBy: { fechaRecepcion: "desc" },
       });
-      if (accion === "notificarContratista") exigir(expediente && ctx.ahora < vencimientoRevision(expediente),
+      const ahoraExpediente = expediente ? await ahoraDe(ctx, "ExpedienteValorizacion", expediente.id) : ctx.ahora;
+      if (accion === "notificarContratista") exigir(expediente && ahoraExpediente < vencimientoRevision(expediente),
         409, "RN-10 y art. 144.3 del reglamento: la observación requiere recepción y plazo vigente.");
-      if (accion === "otorgarPeriodoAdicional") exigir(datos.vence && datos.vence > ctx.ahora,
+      if (accion === "otorgarPeriodoAdicional") exigir(datos.vence && datos.vence > ahoraObservacion,
         422, "Art. 144.7 del reglamento: indique el nuevo vencimiento. La mora conserva su cómputo inicial.");
-      if (accion === "iniciarPlazo") exigir(datos.vence && datos.vence > ctx.ahora,
+      if (accion === "iniciarPlazo") exigir(datos.vence && datos.vence > ahoraObservacion,
         422, "Art. 144.4 del reglamento: el vencimiento debe ser posterior al inicio del plazo.");
       const cambio = await paso(ctx, observacion, registro.id, registro,
         accion === "comprobarVencimiento" ? after("plazoSubsanacion") : operacion(accion),
@@ -39,7 +43,7 @@ export function instalarObservaciones(rutas: Rutas) {
           plazoEntregableDias: expediente?.plazoEntregableDias ?? undefined,
           plazoSubsanacionDias: datos.vence && registro.fechaComunicacion
             ? (datos.vence.getTime() - registro.fechaComunicacion.getTime()) / DIA : undefined,
-          relojSubsanacion: { ahora: ctx.ahora, vence: registro.plazoSubsanacion ?? undefined },
+          relojSubsanacion: { ahora: ahoraObservacion, vence: registro.plazoSubsanacion ?? undefined },
           incumplimientoPersiste: registro.estado !== "subsanada",
         });
       const modificaPlazo = accion === "iniciarPlazo" || accion === "otorgarPeriodoAdicional";
@@ -54,7 +58,8 @@ export function instalarObservaciones(rutas: Rutas) {
 
   rutas.post("/observaciones/:id/subsanaciones", [CONTRATISTA], z.object({ descripcionCorreccion: texto }), async (ctx, p, body) => {
     const { registro } = await cargarObservacion(ctx, p.id!);
-    exigir(registro.plazoSubsanacion && ctx.ahora < registro.plazoSubsanacion, 409, "RN-06 y art. 144.4 del reglamento: el plazo de subsanación venció.");
+    const ahora = await ahoraDe(ctx, "Observacion", registro.id);
+    exigir(registro.plazoSubsanacion && ahora < registro.plazoSubsanacion, 409, "Art. 144.4 del reglamento — el plazo de subsanación venció.");
     const cambio = await paso(ctx, observacion, registro.id, registro, operacion("presentarSubsanacion"), undefined);
     const id = randomUUID();
     const nueva = await paso(ctx, subsanacion, id, null, operacion("presentarSubsanacion"), undefined);
@@ -80,7 +85,7 @@ export function instalarObservaciones(rutas: Rutas) {
 
   rutas.post("/observaciones/:id/iniciarPenalidad", [ADMIN], z.object({ tipoPenalidad: z.enum(["mora", "otra_pactada"]) }), async (ctx, p, body) => {
     const { registro, inspeccion } = await cargarObservacion(ctx, p.id!);
-    const relojSubsanacion = { ahora: ctx.ahora, vence: registro.plazoSubsanacion ?? undefined };
+    const relojSubsanacion = { ahora: await ahoraDe(ctx, "Observacion", registro.id), vence: registro.plazoSubsanacion ?? undefined };
     const hechos = { incumplimientoPersiste: registro.estado === "vencidaConIncumplimiento", relojSubsanacion };
     const cierre = await paso(ctx, observacion, registro.id, registro, operacion("iniciarPenalidad"), hechos);
     await ctx.tx.observacion.update({ where: { id: registro.id }, data: nuevoEstado(EstadoObservacion, registro.estado, cierre.siguiente, ctx.ahora) });
@@ -100,6 +105,16 @@ export function instalarObservaciones(rutas: Rutas) {
     rutas.post(`/penalidades/:id/${accion}`, [ADMIN], calculo, async (ctx, p, body) => {
       const penalidad = existe(await ctx.tx.penalidadContractual.findUnique({ where: { id: p.id }, include: { observacion: true } }), "Penalidad");
       const contrato = await contratoVisible(ctx, penalidad.contratoId);
+      const ahoraObservacion = penalidad.observacion ? await ahoraDe(ctx, "Observacion", penalidad.observacion.id) : ctx.ahora;
+      if (accion === "registrarEnERP") {
+        exigir(penalidad.estado === "aplicada" && penalidad.montoPenalidad && !penalidad.cerradoEn, 409,
+          "RNF-05 — el descuento requiere una penalidad aplicada.");
+        const erp = await prepararErp(ctx, { tipo: "descuento", recursoId: penalidad.id, monto: penalidad.montoPenalidad.toFixed(2) });
+        return { ...penalidad, erp };
+      }
+      if (accion === "conservarHistorial" && penalidad.estado === "aplicada") {
+        exigir(false, 409, "RNF-05 — el descuento sigue pendiente de confirmación del ERP.");
+      }
       const montoVigente = centimos(contrato.montoVigente);
       const acumuladoAplicado = centimos(contrato.montoPenalidadesAcumuladas);
       const sinSaldo = accion === "validarMontoYSustento" && acumuladoAplicado === montoVigente / 10n;
@@ -110,7 +125,7 @@ export function instalarObservaciones(rutas: Rutas) {
         sustento = body.sustentoLegal;
         if (penalidad.tipoPenalidad === "mora") {
           const inicioMora = penalidad.observacion?.plazoInicial ?? penalidad.observacion?.plazoSubsanacion;
-          exigir(inicioMora && inicioMora < ctx.ahora, 409, "Art. 120.1 del reglamento: no consta un plazo vencido.");
+          exigir(inicioMora && inicioMora < ahoraObservacion, 409, "Art. 120.1 del reglamento: no consta un plazo vencido.");
           exigir(body.baseMora, 422, "Art. 120.1 del reglamento: indique el monto base, el plazo y los días de mora del sustento.");
           const base = body.baseMora;
           const { numerador, denominador } = calcularMonto(centimos(new Prisma.Decimal(base.monto)), BigInt(base.plazoDias));
@@ -122,23 +137,28 @@ export function instalarObservaciones(rutas: Rutas) {
           montoCalculado = centimos(new Prisma.Decimal(body.montoPactado));
         }
       }
-      if (accion === "registrarEnERP" && ctx.perfil === "real") exigir(body.referenciaERP, 422, "RNF-05: registre la referencia de la operación en el ERP.");
       const montos = { montoVigente, acumuladoAplicado, montoCalculado };
       const cambio = await paso(ctx, penalidadContractual, penalidad.id, penalidad, sinSaldo ? finalizacion : operacion(accion), {
         montos, sustentoLegal: sustento ?? penalidad.sustentoLegal ?? undefined,
         incumplimientoPersiste: penalidad.observacion?.estado === "vencidaConIncumplimiento",
-        relojSubsanacion: { ahora: ctx.ahora, vence: penalidad.observacion?.plazoSubsanacion ?? undefined },
+        relojSubsanacion: { ahora: ahoraObservacion, vence: penalidad.observacion?.plazoSubsanacion ?? undefined },
       });
       const aplicar = cambio.efectos.find((efecto) => efecto.tipo === "entry" && efecto.nombre === "registrarAplicacion");
       const monto = aplicar?.tipo === "entry" && typeof aplicar.datos?.montoAplicadoCentimos === "bigint" ? aplicar.datos.montoAplicadoCentimos : undefined;
+      const acumuladoNuevo = monto === undefined ? acumuladoAplicado : acumuladoAplicado + monto;
       if (monto !== undefined) await ctx.tx.contrato.update({ where: { id: contrato.id }, data: { montoPenalidadesAcumuladas: { increment: importe(monto) } } });
-      if (cambio.efectos.some((e) => e.tipo === "senal" && e.nombre === "topePenalidadAlcanzado")) {
-        await paso(ctx, cicloContrato, contrato.id, contrato, senal("topePenalidadAlcanzado"), { montos });
+      const llegoAlTope = monto !== undefined && acumuladoNuevo === montoVigente / 10n;
+      if (llegoAlTope || cambio.efectos.some((e) => e.tipo === "senal" && e.nombre === "topePenalidadAlcanzado")) {
+        const yaNotificado = await ctx.tx.auditoriaTransicion.findFirst({
+          where: { entidad: "Contrato", entidadId: contrato.id, evento: "topePenalidadAlcanzado" }, select: { id: true },
+        });
+        if (!yaNotificado) await paso(ctx, cicloContrato, contrato.id, contrato, senal("topePenalidadAlcanzado"), {
+          montos: { ...montos, acumuladoAplicado: acumuladoNuevo },
+        });
       }
       return ctx.tx.penalidadContractual.update({ where: { id: penalidad.id }, data: {
         ...nuevoEstado(EstadoPenalidadContractual, penalidad.estado, cambio.siguiente, ctx.ahora),
         montoCalculado: montoCalculado === undefined ? undefined : importe(montoCalculado), sustentoLegal: sustento,
-        referenciaERP: accion === "registrarEnERP" ? body.referenciaERP : undefined,
         montoPenalidad: monto === undefined ? undefined : importe(monto), fechaAplicacion: monto === undefined ? undefined : ctx.ahora,
       } });
     });
@@ -148,9 +168,10 @@ export function instalarObservaciones(rutas: Rutas) {
     causal: z.enum(["a", "b", "c"]).optional(), sustento: texto.optional(), plazoOtorgadoDias: enteroPositivo.optional(),
     observacionId: z.uuid().optional(), irreversible: z.boolean().optional(), continua: z.boolean().optional(),
   });
-  for (const accion of ["requerirCumplimiento", "subsanarRequerimiento", "comprobarRequerimiento", "resolverContrato", "disponerSuspension", "levantarSuspension"]) {
+  for (const accion of ["iniciarVigencia", "requerirCumplimiento", "subsanarRequerimiento", "comprobarRequerimiento", "resolverContrato", "disponerSuspension", "levantarSuspension"]) {
     rutas.post(`/contratos/:id/${accion}`, [ADMIN], causal, async (ctx, p, body) => {
       const contrato = await contratoVisible(ctx, p.id!);
+      if (accion === "comprobarRequerimiento" && contrato.estado === "resuelto" && contrato.causalResolucion === "b") return contrato;
       const reparo = body.observacionId ? await ctx.tx.observacion.findFirst({
         where: { id: body.observacionId, inspeccion: { contratoId: contrato.id } },
       }) : null;

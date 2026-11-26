@@ -1,3 +1,5 @@
+import { codigoRegla, mensajeDeMaquina, reglaDeMaquina } from "./rechazos.js";
+
 export const INICIO = Symbol("Inicio");
 export const FIN = Symbol("Fin");
 
@@ -27,6 +29,7 @@ export const emitir = (destino: string, nombre: string): Efecto => ({ tipo: "sen
 export interface Guarda<C> {
   readonly condicion: string;
   readonly rechazo: string;
+  readonly explicarRechazo?: (contexto: Readonly<C>) => string;
   readonly cumple: (contexto: Readonly<C>) => boolean;
 }
 
@@ -51,7 +54,7 @@ export interface Maquina<C> {
 
 export type Resultado =
   | Readonly<{ aceptado: true; siguiente: Estado; efectos: readonly Efecto[]; interna: boolean }>
-  | Readonly<{ aceptado: false; motivo: string }>;
+  | Readonly<{ aceptado: false; codigo: string; motivo: string }>;
 
 function contiene(eventos: Evento | readonly Evento[], solicitado: Evento): boolean {
   const opciones: readonly Evento[] = "tipo" in eventos ? [eventos] : eventos;
@@ -76,10 +79,15 @@ export function transicionar<C>(
   const fila = candidatas.find(({ guarda }) => !guarda || guarda.cumple(contexto));
 
   if (!fila) {
-    const motivo = candidatas[0]?.guarda?.rechazo ?? maquina.rechazo?.(actual, evento);
+    const guarda = candidatas[0]?.guarda;
+    const nombrar = (estado: Estado) => typeof estado === "symbol" ? estado.description ?? "" : estado;
+    const permitidos = [...new Set(maquina.transiciones.filter((fila) => contiene(fila.evento, evento)).map((fila) => nombrar(fila.desde)))];
+    const motivo = guarda?.explicarRechazo?.(contexto) ?? guarda?.rechazo ?? maquina.rechazo?.(actual, evento)
+      ?? mensajeDeMaquina(maquina.nombre, evento.nombre || "finalización", nombrar(actual), permitidos);
     return {
       aceptado: false,
-      motivo: motivo ?? `Modelo de estados vigente, ${maquina.nombre}: transición no permitida.`,
+      codigo: codigoRegla(motivo) ?? reglaDeMaquina(maquina.nombre),
+      motivo,
     };
   }
 

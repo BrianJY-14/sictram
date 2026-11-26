@@ -15,7 +15,7 @@ export interface ContextoConformidad {
   readonly incumplimientoConfirmado?: boolean;
 }
 
-const mensajeVerificacion = "RN-01: se exige al menos una verificación en campo registrada del contrato y periodo.";
+const mensajeVerificacion = "RN-01 — la conformidad requiere verificación en campo registrada del contrato y periodo.";
 const mensajeEmisor = "RN-09, RNF-03 y art. 25 de la Ley 32069: solo el área usuaria emite la conformidad.";
 const mensajeGarantia = "Art. 69.2 lit. c de la Ley 32069: el informe conserva el plazo de responsabilidad, de al menos un año desde la conformidad.";
 
@@ -49,6 +49,12 @@ const admitirFirma: Guarda<ContextoConformidad> = {
   condicion: "área usuaria",
   rechazo: `${mensajeVerificacion} ${mensajeEmisor} RN-07 y RN-10 exigen la verificación de lo observado y la emisión oportuna.`,
   cumple: requisitosEmision,
+  explicarRechazo: (c) => {
+    if (c.rolEmisor !== "area_usuaria") return mensajeEmisor;
+    if (!verificacionRegistrada(c)) return mensajeVerificacion;
+    if (c.observacionesPendientes !== false) return "RN-07 — verifique el alcance observado antes de emitir la conformidad.";
+    return "RN-10 — la conformidad debe emitirse dentro del plazo del entregable. Art. 144.3 del reglamento.";
+  },
 };
 
 export const informeConformidad: Maquina<ContextoConformidad> = {
@@ -75,6 +81,7 @@ export const informeConformidad: Maquina<ContextoConformidad> = {
       condicion: "RN-01, RN-09 y RN-10 conformes",
       rechazo: admitirFirma.rechazo,
       cumple: requisitosEmision,
+      explicarRechazo: admitirFirma.explicarRechazo,
     } },
     { desde: "En validación", evento: finalizacion, hasta: "Por corregir", guarda: {
       condicion: "faltan pruebas o emisor",

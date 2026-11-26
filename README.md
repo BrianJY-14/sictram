@@ -36,7 +36,7 @@ Las 13 tablas de transición viven en `apps/api/src/dominio`. Cada tabla declara
 npm test
 ```
 
-La suite comprueba las diez invariantes del modelo. La API obtiene los hechos de las guardas de los registros y guarda el estado y la auditoría en una transacción.
+La suite comprueba las once invariantes del modelo. La API obtiene los hechos de las guardas de los registros y de los puertos correspondientes. Guarda el estado y la auditoría en una transacción.
 
 ## API y evidencia
 
@@ -44,6 +44,12 @@ Las operaciones comparten el prefijo `/api/v1`. Envíe correo y clave a `POST /a
 
 `AVISO_CONFORMIDAD_HORAS` permite configurar la anticipación del aviso en la consulta del periodo. La API calcula el vencimiento desde la recepción según el tipo de entregable.
 
-Para archivos, configure `SUPABASE_URL`, `SUPABASE_STORAGE_BUCKET` con un bucket privado y `SUPABASE_SERVICE_ROLE_KEY` en el backend. Adjunte `contenidoBase64` al registrar o corregir evidencia. La API calcula SHA-256, crea una clave por carga que se conserva en PostgreSQL y ofrece descargas temporales por versión mediante `GET /evidencias/:id/archivos/:version`. El perfil demo permite referencias HTTPS ficticias con su hash. La firma de actas autentica el registro dentro de SICTRAM. El registro de ERP conserva una referencia de la operación externa.
+Los cinco adaptadores son simulados por defecto. `REGISTRO_PROVEEDORES_ADAPTADOR`, `PORTAL_CONTRATACIONES_ADAPTADOR`, `GEO_RED_ADAPTADOR`, `ERP_ADAPTADOR` y `ALMACEN_EVIDENCIAS_ADAPTADOR` seleccionan las fuentes. Consulte sus estados y orígenes en `/integraciones` y en las consultas del contrato. Los catálogos de RNP, Pladicop y GIS traen registros ficticios. El ERP guarda localmente las intenciones de descuento y devengado como pendientes de confirmación.
+
+Las respuestas de los puertos incluyen `origen`, `modo` y `estado`. El frontend debe mostrar el origen junto al dato y permitir que la pantalla siga operativa ante `no_disponible`. Los adaptadores simulados son los predeterminados para la exposición y el despliegue.
+
+Adjunte `contenidoBase64` al registrar o corregir evidencia. La API calcula SHA-256, asigna una clave única a cada versión y ofrece descargas firmadas mediante `GET /evidencias/:id/archivos/:version`. La demostración guarda los archivos en PostgreSQL. El adaptador existente de Supabase se activa con `ALMACEN_EVIDENCIAS_ADAPTADOR=supabase` y requiere la URL, el bucket privado y la credencial autorizada en el backend.
+
+En cada consulta u operación se aplican primero los vencimientos del alcance consultado. La auditoría conserva la fecha del registro y la fecha efectiva. Para la exposición, `RELOJ_DEMOSTRACION=true` habilita `POST /demostracion/reloj` en perfil demo para administración del contrato. Recibe `entidad`, `entidadId` y `dias`, y adelanta solo ese objeto. La siguiente lectura o acción aplica los vencimientos correspondientes. Las respuestas de rechazo devuelven `codigo` y `mensaje`.
 
 La prueba de integración requiere una base desechable con las migraciones y el seed aplicados. Configure `SICTRAM_TEST_DATABASE_URL` y la misma `DEMO_PASSWORD` con que se ejecutó el seed, y ejecute `npm run test:api -w @sictram/api`.

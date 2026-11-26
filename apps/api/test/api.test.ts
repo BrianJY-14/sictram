@@ -6,6 +6,7 @@ import { test } from "node:test";
 import { PrismaPg } from "@prisma/adapter-pg";
 import { PrismaClient } from "../src/generated/prisma/client.js";
 import { crearAplicacion } from "../src/api/aplicacion.js";
+import { portalContratacionesSimulado } from "../src/api/puertos-simulados.js";
 
 type Registro = { id: string; estado: string };
 const hash = (valor: string) => createHash("sha256").update(valor).digest("hex");
@@ -15,20 +16,16 @@ test("Los diez casos de uso atraviesan HTTP, roles, máquinas, PostgreSQL y audi
   const clave = process.env.DEMO_PASSWORD;
   assert.ok(connectionString && clave, "Configure SICTRAM_TEST_DATABASE_URL y ejecute el seed en esa base desechable.");
   const db = new PrismaClient({ adapter: new PrismaPg({ connectionString }) });
-  const objetos = new Map<string, string>();
+  const jwtSecret = randomUUID() + randomUUID();
   const app = crearAplicacion(db, {
-    jwtSecret: randomUUID() + randomUUID(), origenWeb: "http://localhost:3000", perfil: "demo",
-    avisoConformidadHoras: 24 * 10,
-    almacen: {
-      async guardar(clave, contenido) {
-        const digest = createHash("sha256").update(contenido).digest("hex");
-        assert.equal(clave.split("/").at(-1), digest);
-        objetos.set(clave, digest);
-      },
-      async firmar(clave, segundos) {
-        assert.ok(objetos.has(clave));
-        assert.equal(segundos, 120);
-        return "https://privado.example/" + clave;
+    jwtSecret, origenWeb: "http://localhost:3000", perfil: "demo",
+    avisoConformidadHoras: 24 * 10, relojDemostracion: true,
+    adaptadores: {
+      portalContrataciones: {
+        async consultarContrato(numero) {
+          if (numero === "SIN-RESPUESTA") return new Promise(() => {});
+          return portalContratacionesSimulado.consultarContrato(numero);
+        },
       },
     },
   });
@@ -49,6 +46,7 @@ test("Los diez casos de uso atraviesan HTTP, roles, máquinas, PostgreSQL y audi
       });
       const resultado = await respuesta.json();
       assert.equal(respuesta.status, esperado, `${ruta} ${JSON.stringify(resultado)}`);
+      if (esperado === 403) assert.equal(resultado.codigo, "RNF-03");
       return resultado as T;
     }
 
@@ -63,6 +61,13 @@ test("Los diez casos de uso atraviesan HTTP, roles, máquinas, PostgreSQL y audi
     const [contrato] = await solicitud<Registro[]>("/contratos", admin);
     const [contratoTitular] = await solicitud<Registro[]>("/contratos", contratista);
     assert.equal(contrato.id, contratoTitular.id);
+    const externo = await solicitud<{ estado: string; origen: string }>("/integraciones/pladicop/contratos/SIN-RESPUESTA", admin);
+    assert.equal(externo.estado, "no_disponible");
+    assert.equal(externo.origen, "Pladicop");
+    const importado = await solicitud<{ contrato: Registro; fuentes: { modo: string }[] }>("/contratos/importarPladicop", admin,
+      { numero: "SICTRAM-DEMO-002" }, 201);
+    assert.equal(importado.contrato.estado, "suscrito");
+    assert.ok(importado.fuentes.every((fuente) => fuente.modo === "simulado"));
     const catalogo = await solicitud<{ tramos: Registro[]; obligaciones: Registro[]; supervisores: Registro[] }>(`/contratos/${contrato.id}/catalogos`, admin);
     const { id: tramoId } = catalogo.tramos[0];
     const { id: supervisorId } = catalogo.supervisores[0];
@@ -74,6 +79,7 @@ test("Los diez casos de uso atraviesan HTTP, roles, máquinas, PostgreSQL y audi
     const programa = await solicitud<Registro>(`${urlContrato}/programas`, admin, datosPrograma, 201);
     const urlPrograma = `/programas/${programa.id}`;
     await solicitud(`${urlPrograma}/enviarRevision`, admin, {});
+    await solicitud(`${urlPrograma}/aprobarPrograma`, area, {}, 403);
     await solicitud(`${urlPrograma}/aprobarPrograma`, admin, {});
     const datosInspeccion = { tramoId, obligacionIds: [obligacionId] };
     await solicitud(`${urlPrograma}/programarInspeccion`, admin, datosInspeccion, 409);
@@ -100,10 +106,18 @@ test("Los diez casos de uso atraviesan HTTP, roles, máquinas, PostgreSQL y audi
         fechaCaptura: new Date(Date.now() - 1000).toISOString(), coordenadaGPS: "-12.12,-77.02",
         actividadEjecutada: "Mantenimiento preventivo",
         identificacionEjecutor, hashArchivo: hash(nombre),
-        claveAlmacenamiento: `https://evidencias.example/${randomUUID()}/${nombre}.jpg`,
+        contenidoBase64: Buffer.from(nombre).toString("base64"),
       };
     }
     const rucDemo = "20900000002";
+    const rucVencido = "20900000024";
+    const rucVigente = "20900000013";
+    for (const identificacion of [rucVencido, rucVigente]) {
+      await solicitud(`${urlContrato}/ejecutoresAutorizados`, admin, {
+        identificacion, autorizadoDesde: "2020-01-01T00:00:00Z", vigenteHasta: "2099-12-31T00:00:00Z",
+        documentoAutorizacion: "Constancia simulada de autorización contractual",
+      }, 201);
+    }
     async function completarCampo(inspeccion: Registro, resultado: "conforme" | "hallazgos", primera: boolean) {
       const url = `/inspecciones/${inspeccion.id}`;
       await solicitud(`${url}/iniciarInspeccion`, campo, {});
@@ -111,25 +125,33 @@ test("Los diez casos de uso atraviesan HTTP, roles, máquinas, PostgreSQL y audi
         fechaHoraReal: new Date(Date.now() - 1000).toISOString(), latitud: -12.12, longitud: -77.02, sinConexion: primera,
       });
       if (primera) await solicitud(`${url}/sincronizar`, campo, {});
-      const metadatos = archivo("campo", primera ? undefined : rucDemo);
-      const evidencia = await solicitud<Registro>(`${url}/evidencias`, campo, primera ? metadatos : {
-        ...metadatos, claveAlmacenamiento: undefined, contenidoBase64: Buffer.from("campo").toString("base64"),
-      }, 201);
+      const metadatos = archivo("campo", primera ? rucVencido : rucVigente);
+      const evidencia = await solicitud<Registro>(`${url}/evidencias`, campo, metadatos, 201);
       const urlEvidencia = `/evidencias/${evidencia.id}`;
-      if (!primera) {
-        const descarga = await solicitud<{ url: string; hashArchivo: string }>(`${urlEvidencia}/archivos/1`, campo);
-        assert.match(descarga.url, /^https:\/\/privado\.example\//);
-        assert.equal(descarga.hashArchivo, metadatos.hashArchivo);
-      }
-      const verificada = await solicitud<Registro>(`${urlEvidencia}/validarEvidencia`, admin, {});
       if (primera) {
-        assert.equal(verificada.estado, "observada");
+        await solicitud(`${urlEvidencia}/validarEvidencia`, campo, {}, 403);
+        const verificada = await solicitud<{ codigo: string; mensaje: string; datos: Registro }>(`${urlEvidencia}/validarEvidencia`, admin, {}, 422);
+        assert.equal(verificada.codigo, "RN-04");
+        assert.match(verificada.mensaje, /29\.2.*22\.2/);
+        assert.equal(verificada.datos.estado, "observada");
         const corregida = await solicitud<{ versiones: { numeroVersion: number }[] }>(
           `${urlEvidencia}/adjuntarNuevaVersion`, campo, archivo("campo-corregida", rucDemo), 201,
         );
         assert.deepEqual(corregida.versiones.map((v) => v.numeroVersion), [1, 2]);
         assert.equal((await solicitud<Registro>(`${urlEvidencia}/validarEvidencia`, admin, {})).estado, "validada");
-      } else assert.equal(verificada.estado, "validada");
+        const descarga = await solicitud<{ url: string; hashArchivo: string }>(`${urlEvidencia}/archivos/1`, campo);
+        assert.match(descarga.url, /^\/api\/v1\/archivos-simulados\//);
+        assert.equal(descarga.hashArchivo, metadatos.hashArchivo);
+        assert.equal(await (await fetch(new URL(descarga.url, base))).text(), "campo");
+        const nueva = await solicitud<{ url: string }>(`${urlEvidencia}/archivos/2`, campo);
+        assert.equal(await (await fetch(new URL(nueva.url, base))).text(), "campo-corregida");
+      } else {
+        const verificada = await solicitud<Registro & { fuentes: { origen: string; estado: string }[] }>(
+          `${urlEvidencia}/validarEvidencia`, admin, {},
+        );
+        assert.equal(verificada.estado, "validada");
+        assert.ok(verificada.fuentes.some((fuente) => fuente.origen === "RNP" && fuente.estado === "disponible"));
+      }
       await solicitud(`${url}/validarResultado`, admin, { resultado });
       const acta = await solicitud<{ actaId: string; observacionId?: string }>(`${url}/emitirActa`, campo,
         primera ? { descripcion: "Falta constancia de limpieza", documentoAfectado: "Entregable simulado" } : {}, 201);
@@ -170,7 +192,9 @@ test("Los diez casos de uso atraviesan HTTP, roles, máquinas, PostgreSQL y audi
     await solicitud(`${urlConformidad}/firmarInforme`, admin, { montoFinalAprobado: "12000.00" }, 403);
     await solicitud(`${urlConformidad}/firmarInforme`, area, { montoFinalAprobado: "12000.00" });
     await solicitud(`${urlConformidad}/comunicarConformidad`, admin, { expedienteId: registro.id });
-    await solicitud(`${expediente}/remitirAFinanzas`, admin, {});
+    const derivado = await solicitud<{ erp: { origen: string; dato: { estado: string } } }>(`${expediente}/remitirAFinanzas`, admin, {});
+    assert.equal(derivado.erp.origen, "ERP");
+    assert.equal(derivado.erp.dato.estado, "pendiente_de_confirmacion");
     await solicitud(`${urlConformidad}/comprobarResponsabilidad`, admin, {}, 409);
 
     const fechaVencida = new Date(Date.now() - 2 * 86_400_000);
@@ -195,17 +219,75 @@ test("Los diez casos de uso atraviesan HTTP, roles, máquinas, PostgreSQL y audi
     await solicitud(`${urlPenalidad}/validarMontoYSustento`, admin, { sustentoLegal: "TDR de prueba", montoPactado: "15000.00" });
     const aplicada = await solicitud<{ montoPenalidad: string }>(`${urlPenalidad}/aprobarAplicacion`, admin, {});
     assert.equal(Number(aplicada.montoPenalidad), 12000);
-    const registroERP = await solicitud<{ referenciaERP: string }>(
-      `${urlPenalidad}/registrarEnERP`, admin, { referenciaERP: "ERP-DEMO-001" },
+    const registroERP = await solicitud<Registro & { erp: { dato: { estado: string } } }>(
+      `${urlPenalidad}/registrarEnERP`, admin, {},
     );
-    assert.equal(registroERP.referenciaERP, "ERP-DEMO-001");
-    await solicitud(`${urlPenalidad}/conservarHistorial`, admin, {});
-    const historia = await solicitud<{ entidad: string; evento: string; autor: string; orden: string }[]>(
+    assert.equal(registroERP.estado, "aplicada");
+    assert.equal(registroERP.erp.dato.estado, "pendiente_de_confirmacion");
+    await solicitud(`${urlPenalidad}/conservarHistorial`, admin, {}, 409);
+
+    const adelantar = (entidad: string, entidadId: string, dias: number) =>
+      solicitud("/demostracion/reloj", admin, { entidad, entidadId, dias });
+    const reparo = await solicitud<Registro>(`/inspecciones/${primera.id}/crearObservaciones`, admin, {
+      descripcion: "Observación para la demostración del reloj", documentoAfectado: "Anexo de prueba",
+    }, 201);
+    await solicitud(`/observaciones/${reparo.id}/notificarContratista`, admin, {});
+    await solicitud(`/observaciones/${reparo.id}/iniciarPlazo`, admin, { vence: new Date(Date.now() + 2 * 86_400_000).toISOString() });
+    await adelantar("Observacion", reparo.id, 3);
+    const plazo = await solicitud<{ codigo: string }>(`/observaciones/${reparo.id}/subsanaciones`, contratista,
+      { descripcionCorreccion: "Presentación fuera de plazo" }, 409);
+    assert.equal(plazo.codigo, "ART-144.4");
+    assert.equal((await solicitud<Registro>(`/observaciones/${reparo.id}`, admin)).estado, "vencidaConIncumplimiento");
+
+    const expedienteExtra = await solicitud<Registro>(`${urlContrato}/expedientes`, contratista, {
+      evaluacionId: evaluacion.id, montoSolicitado: "100.00", cantidadFolios: 1,
+      hashDigital: hash("documental"), plazoEntregableDias: 30, requierePruebasOConsultoria: false,
+    }, 201);
+    const documento = `/expedientes/${expedienteExtra.id}`;
+    await solicitud(`${documento}/abrirRevision`, admin, {});
+    await adelantar("ExpedienteValorizacion", expedienteExtra.id, 8);
+    await solicitud(documento, admin);
+    await solicitud(documento, admin);
+    await solicitud(`${documento}/revisarSustento`, admin, {
+      documentacionCompleta: false, venceSubsanacion: new Date(Date.now() + 12 * 86_400_000).toISOString(),
+    });
+    await adelantar("ExpedienteValorizacion", expedienteExtra.id, 5);
+    assert.equal((await solicitud<{ estadoExpediente: string }>(documento, admin)).estadoExpediente, "devuelto");
+    await adelantar("InformeConformidad", conformidad.id, 400);
+    assert.equal((await solicitud<Registro>(urlConformidad, area)).estado, "archivado");
+    await solicitud(`${urlContrato}/requerirCumplimiento`, admin, {
+      observacionId: reparo.id, sustento: "Requerimiento simulado comunicado bajo apercibimiento", plazoOtorgadoDias: 10,
+    });
+    await adelantar("Contrato", contrato.id, 20);
+    assert.equal((await solicitud<Registro>(urlContrato, admin)).estado, "resuelto");
+
+    const historia = await solicitud<{ entidad: string; entidadId: string; evento: string; autor: string; orden: string; fechaEfectiva?: string }[]>(
       `${urlContrato}/periodos/${periodo}/historial`, area,
     );
     assert.ok(historia.some((h) => h.evento === "firmarInforme" && h.autor === "Área Usuaria Demo"));
     assert.ok(historia.some((h) => h.entidad === "Contrato" && h.evento === "topePenalidadAlcanzado"));
+    for (const [id, evento] of [[reparo.id, "plazoSubsanacion"], [expedienteExtra.id, "plazoRevision"],
+      [expedienteExtra.id, "plazoSubsanacion"], [conformidad.id, "plazoResponsabilidad"], [contrato.id, "plazoRequerimiento"]]) {
+      const ocurrencias = historia.filter((h) => h.entidadId === id && h.evento === evento);
+      assert.equal(ocurrencias.length, 1, evento);
+      assert.ok(ocurrencias[0].fechaEfectiva);
+    }
     assert.ok(historia.every((h, i) => i === 0 || BigInt(h.orden) > BigInt(historia[i - 1].orden)));
+
+    const sinReloj = crearAplicacion(db, { jwtSecret, origenWeb: "http://localhost:3000", perfil: "demo" })
+      .listen(process.env.SICTRAM_TEST_PORT ? Number(process.env.SICTRAM_TEST_PORT) + 1 : 0, "127.0.0.1");
+    try {
+      await once(sinReloj, "listening");
+      const direccion = sinReloj.address();
+      assert.ok(direccion && typeof direccion === "object");
+      const apagado = await fetch(`http://127.0.0.1:${direccion.port}/api/v1/demostracion/reloj`, {
+        method: "POST", headers: { Authorization: `Bearer ${admin}`, "Content-Type": "application/json" },
+        body: JSON.stringify({ entidad: "Contrato", entidadId: contrato.id, dias: 1 }),
+      });
+      assert.equal(apagado.status, 404);
+    } finally {
+      sinReloj.close();
+    }
   } finally {
     servidor.close();
     await db.$disconnect();

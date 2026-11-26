@@ -2,20 +2,15 @@ import { randomUUID } from "node:crypto";
 import { z } from "zod";
 import { EstadoContrato, EstadoExpedienteValorizacion, EstadoInformeConformidad } from "../generated/prisma/client.js";
 import { after, contrato as cicloContrato, expedienteValorizacion, finalizacion, informeConformidad, operacion, senal } from "../dominio/index.js";
-import { plazoRevision } from "../dominio/expediente-valorizacion.js";
+import { plazoSubsanacionValido } from "../dominio/observacion.js";
 import {
   ADMIN, AREA, CONTRATISTA, codigo, type Contexto, contratoVisible, dinero, enteroPositivo, estadoGuardado,
-  estadoVisible, exigir, existe, identificador, nuevoEstado, paso, type Rutas, texto, vacio,
+  estadoVisible, exigir, existe, identificador, instante, nuevoEstado, paso, type Rutas, texto, vacio,
 } from "./comun.js";
 import { alcanceEvaluacion, cargarEvaluacion } from "./evaluaciones.js";
 import { hechoInspeccion } from "./supervision.js";
-
-export function vencimientoRevision(expediente: { fechaRecepcion: Date; requierePruebasOConsultoria: boolean }): Date {
-  const lima = 5 * 3_600_000;
-  const local = new Date(expediente.fechaRecepcion.getTime() - lima);
-  const dias = plazoRevision(expediente.requierePruebasOConsultoria);
-  return new Date(Date.UTC(local.getUTCFullYear(), local.getUTCMonth(), local.getUTCDate() + dias + 1) + lima);
-}
+import { prepararErp } from "./integraciones.js";
+import { ahoraDe, vencimientoRevision } from "./relojes.js";
 
 async function cargarExpediente(ctx: Contexto, id: string) {
   const registro = existe(await ctx.tx.expedienteValorizacion.findUnique({
@@ -48,8 +43,10 @@ export function instalarValorizaciones(rutas: Rutas) {
     "comprobarPlazoRevision", "comprobarSubsanacion", "remitirAFinanzas", "registrarDerivacion", "archivarDevolucion"]) {
     rutas.post(`/expedientes/:id/${accion}`, accion === "subsanarDocumentos" ? [CONTRATISTA] : [ADMIN], z.object({
       documentacionCompleta: z.boolean().optional(),
+      venceSubsanacion: instante.optional(),
     }), async (ctx, p, body) => {
       const registro = await cargarExpediente(ctx, p.id!);
+      if (accion === "comprobarSubsanacion" && registro.estadoExpediente === "devuelto") return registro;
       if (accion === "comprobarPlazoRevision" && await ctx.tx.auditoriaTransicion.findFirst({
         where: { entidad: "ExpedienteValorizacion", entidadId: registro.id, evento: "plazoRevision" },
         select: { id: true },
@@ -63,16 +60,30 @@ export function instalarValorizaciones(rutas: Rutas) {
         where: { inspeccion: { contratoId: alcance.contratoId, programa: { periodoEvaluado: alcance.periodo } }, plazoSubsanacion: { not: null } },
         orderBy: { fechaComunicacion: "desc" },
       });
+      const ahoraExpediente = await ahoraDe(ctx, "ExpedienteValorizacion", registro.id);
+      const abreSubsanacion = (accion === "revisarSustento" && body.documentacionCompleta === false)
+        || accion === "evaluacionConHallazgos";
+      let plazoSubsanacionHasta: Date | null | undefined;
+      if (abreSubsanacion) {
+        plazoSubsanacionHasta = body.venceSubsanacion ?? (accion === "evaluacionConHallazgos" ? reparo?.plazoSubsanacion : undefined);
+        exigir(plazoSubsanacionHasta && plazoSubsanacionValido(
+          registro.plazoEntregableDias ?? undefined, (plazoSubsanacionHasta.getTime() - ahoraExpediente.getTime()) / 86_400_000,
+        ), 422, "Art. 144.4 del reglamento — indique un vencimiento vigente que no exceda el 30 % del plazo del entregable.");
+      }
+      if (accion === "subsanarDocumentos") plazoSubsanacionHasta = null;
       const cambio = await paso(ctx, expedienteValorizacion, registro.id, { estado: registro.estadoExpediente, cerradoEn: registro.cerradoEn }, evento, {
         alcance, documentacionCompleta: body.documentacionCompleta,
-        relojRevision: { ahora: ctx.ahora, vence: vencimientoRevision(registro) },
-        relojSubsanacion: { ahora: ctx.ahora, vence: reparo?.plazoSubsanacion ?? undefined },
-        sinSubsanacion: reparo?.estado === "vencidaConIncumplimiento",
+        relojRevision: { ahora: ahoraExpediente, vence: vencimientoRevision(registro) },
+        relojSubsanacion: { ahora: ahoraExpediente, vence: registro.plazoSubsanacionHasta ?? undefined },
+        sinSubsanacion: registro.estadoExpediente === "observado",
         conformidad: emision ? {
           ...alcance, estado: estadoVisible(informeConformidad, emision.estado), fechaHoraEmision: emision.fechaHoraEmision ?? undefined,
         } : undefined,
       });
+      let erp;
       if (accion === "remitirAFinanzas" && emision) {
+        exigir(emision.montoFinalAprobado, 409, "RF-10 — para derivar, el informe debe tener un monto final aprobado.");
+        erp = await prepararErp(ctx, { tipo: "devengado", recursoId: registro.id, monto: emision.montoFinalAprobado.toFixed(2) });
         const garantia = await paso(ctx, informeConformidad, emision.id, emision, operacion("registrarDerivacion"), undefined);
         await ctx.tx.informeConformidad.update({ where: { id: emision.id }, data: nuevoEstado(EstadoInformeConformidad, emision.estado, garantia.siguiente, ctx.ahora) });
       }
@@ -82,7 +93,10 @@ export function instalarValorizaciones(rutas: Rutas) {
         await ctx.tx.contrato.update({ where: { id: contrato.id }, data: nuevoEstado(EstadoContrato, contrato.estado, recibido.siguiente, ctx.ahora) });
       }
       const estado = nuevoEstado(EstadoExpedienteValorizacion, registro.estadoExpediente, cambio.siguiente, ctx.ahora);
-      return ctx.tx.expedienteValorizacion.update({ where: { id: registro.id }, data: { estadoExpediente: estado.estado, cerradoEn: estado.cerradoEn } });
+      const actualizado = await ctx.tx.expedienteValorizacion.update({ where: { id: registro.id }, data: {
+        estadoExpediente: estado.estado, cerradoEn: estado.cerradoEn, plazoSubsanacionHasta,
+      } });
+      return { ...actualizado, ...(erp ? { erp } : {}) };
     });
   }
 
@@ -106,6 +120,7 @@ export function instalarValorizaciones(rutas: Rutas) {
     }), async (ctx, p, body) => {
       const informe = existe(await ctx.tx.informeConformidad.findUnique({ where: { id: p.id } }), "Conformidad");
       const evaluacion = await cargarEvaluacion(ctx, informe.evaluacionId);
+      if (accion === "comprobarResponsabilidad" && informe.estado === "archivado") return informe;
       const alcance = alcanceEvaluacion(evaluacion);
       const expediente = body.expedienteId ? await cargarExpediente(ctx, body.expedienteId)
         : await ctx.tx.expedienteValorizacion.findFirst({ where: { evaluacionId: evaluacion.id, cerradoEn: null }, orderBy: { fechaRecepcion: "desc" } });
@@ -119,11 +134,13 @@ export function instalarValorizaciones(rutas: Rutas) {
       }) : null;
       const evento = accion === "validarSustento" ? finalizacion
         : accion === "comprobarResponsabilidad" ? after("plazoResponsabilidad") : operacion(accion);
+      const ahoraExpediente = expediente ? await ahoraDe(ctx, "ExpedienteValorizacion", expediente.id) : ctx.ahora;
+      const ahoraConformidad = await ahoraDe(ctx, "InformeConformidad", informe.id);
       const cambio = await paso(ctx, informeConformidad, informe.id, informe, evento, {
         alcance, inspecciones: evaluacion.actas.map(({ acta }) => hechoInspeccion(acta.inspeccion)),
         rolEmisor: accion === "firmarInforme" ? ctx.actor.rol : AREA,
-        plazoConformidadVigente: !!expediente && ctx.ahora < vencimientoRevision(expediente),
-        observacionesPendientes: pendientes > 0, ahora: ctx.ahora,
+        plazoConformidadVigente: !!expediente && ahoraExpediente < vencimientoRevision(expediente),
+        observacionesPendientes: pendientes > 0, ahora: ahoraConformidad,
         fechaHoraEmision: informe.fechaHoraEmision ?? undefined,
         inspeccionPorVicio: inspeccionPorVicio ? hechoInspeccion(inspeccionPorVicio) : undefined,
       });

@@ -1,22 +1,28 @@
 import express, { Router, type ErrorRequestHandler } from "express";
 import { z } from "zod";
 import { Prisma, type PrismaClient } from "../generated/prisma/client.js";
-import type { AlmacenEvidencias } from "./almacen-evidencias.js";
+import type { AlmacenEvidenciasPort, PuertosExternos } from "../dominio/puertos.js";
+import { almacenSimulado, instalarDescargaSimulada } from "./almacen-simulado.js";
 import { instalarAutenticacion } from "./autenticacion.js";
 import { crearRutas, ErrorApi, type Contexto } from "./comun.js";
 import { instalarConsultas } from "./consultas.js";
 import { instalarEvaluaciones } from "./evaluaciones.js";
 import { instalarEvidencias } from "./evidencias.js";
+import { instalarIntegraciones } from "./integraciones.js";
 import { instalarObservaciones } from "./observaciones.js";
 import { instalarSupervision } from "./supervision.js";
 import { instalarValorizaciones } from "./valorizaciones.js";
+import { erpSimulado, geoRedSimulado, portalContratacionesSimulado, registroProveedoresSimulado } from "./puertos-simulados.js";
+import { instalarRelojes, prepararVencimientos } from "./relojes.js";
 
 interface Configuracion {
   readonly jwtSecret: string;
   readonly origenWeb: string;
   readonly perfil: Contexto["perfil"];
-  readonly almacen?: AlmacenEvidencias;
+  readonly almacen?: AlmacenEvidenciasPort;
   readonly avisoConformidadHoras?: number;
+  readonly relojDemostracion?: boolean;
+  readonly adaptadores?: Partial<Omit<PuertosExternos, "almacenEvidencias">>;
 }
 
 export function crearAplicacion(db: PrismaClient, config: Configuracion) {
@@ -41,11 +47,23 @@ export function crearAplicacion(db: PrismaClient, config: Configuracion) {
 
   api.get("/salud", (_solicitud, respuesta) => respuesta.json({ servicio: "SICTRAM", estado: "disponible" }));
 
+  instalarDescargaSimulada(api, db, config.jwtSecret);
   instalarAutenticacion(api, db, config.jwtSecret);
-  const rutas = crearRutas(api, db, config.perfil, config.avisoConformidadHoras);
+  const relojDemostracion = config.perfil === "demo" && config.relojDemostracion === true;
+  const rutas = crearRutas(api, db, {
+    perfil: config.perfil, avisoConformidadHoras: config.avisoConformidadHoras, relojDemostracion,
+    preparar: prepararVencimientos,
+    puertos: (tx) => ({
+      registroProveedores: registroProveedoresSimulado, portalContrataciones: portalContratacionesSimulado,
+      geoRed: geoRedSimulado, erp: erpSimulado, ...config.adaptadores,
+      almacenEvidencias: config.almacen ?? almacenSimulado(tx, config.jwtSecret),
+    }),
+  });
   instalarConsultas(rutas);
+  instalarIntegraciones(rutas);
+  instalarRelojes(rutas, relojDemostracion);
   instalarSupervision(rutas);
-  instalarEvidencias(rutas, config.almacen);
+  instalarEvidencias(rutas);
   instalarEvaluaciones(rutas, config.jwtSecret);
   instalarObservaciones(rutas);
   instalarValorizaciones(rutas);
@@ -58,11 +76,12 @@ export function crearAplicacion(db: PrismaClient, config: Configuracion) {
       return;
     }
     if (error instanceof ErrorApi) {
-      respuesta.status(error.estado).json({ mensaje: error.message });
+      respuesta.status(error.estado).json({ codigo: error.codigo, mensaje: error.message });
       return;
     }
     if (error instanceof z.ZodError) {
       respuesta.status(422).json({
+        codigo: "DATOS-INVALIDOS",
         mensaje: "Revise los datos enviados.",
         campos: error.issues.map(({ path, message }) => ({ campo: path.join("."), mensaje: message })),
       });
@@ -70,7 +89,7 @@ export function crearAplicacion(db: PrismaClient, config: Configuracion) {
     }
     if (error instanceof Prisma.PrismaClientKnownRequestError) {
       if (["P2002", "P2003", "P2034"].includes(error.code)) {
-        respuesta.status(409).json({ mensaje: "Conflicto entre los datos de la operación y el registro actual." });
+        respuesta.status(409).json({ codigo: "DATOS-CONFLICTO", mensaje: "Conflicto entre los datos de la operación y el registro actual." });
         return;
       }
       if (error.code === "P2025") {

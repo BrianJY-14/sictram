@@ -3,11 +3,17 @@ import type { Request, Response, Router } from "express";
 import { z } from "zod";
 import { Prisma, type PrismaClient, type Rol } from "../generated/prisma/client.js";
 import { FIN, INICIO, type Estado, type Evento, type Maquina, transicionar } from "../dominio/index.js";
+import type { PuertosExternos } from "../dominio/puertos.js";
+import { codigoRegla } from "../dominio/rechazos.js";
 
 export class ErrorApi extends Error {
-  constructor(readonly estado: number, mensaje: string) {
+  constructor(readonly estado: number, mensaje: string, readonly codigo = codigoRegla(mensaje) ?? `HTTP-${estado}`) {
     super(mensaje);
   }
+}
+
+export class RechazoPersistido {
+  constructor(readonly error: ErrorApi, readonly datos?: unknown) {}
 }
 
 export const ADMIN = "administracion_contrato";
@@ -39,6 +45,9 @@ export interface Contexto {
   readonly perfil: "demo" | "real";
   readonly solicitudId: string;
   readonly avisoConformidadHoras?: number;
+  readonly puertos: PuertosExternos;
+  readonly relojDemostracion: boolean;
+  readonly fechaEfectiva?: Date;
 }
 
 export function exigir(condicion: unknown, estado: number, mensaje: string): asserts condicion {
@@ -90,7 +99,7 @@ export async function paso<C>(
     ? (previo.cerradoEn ? FIN : estadoVisible(maquina, previo.estado))
     : INICIO;
   const resultado = transicionar(maquina, anterior, evento, hechos ?? {} as Readonly<C>);
-  if (!resultado.aceptado) throw new ErrorApi(409, resultado.motivo);
+  if (!resultado.aceptado) throw new ErrorApi(409, resultado.motivo, resultado.codigo);
 
   await contexto.tx.auditoriaTransicion.create({ data: {
     entidad: maquina.nombre, entidadId: id,
@@ -98,6 +107,7 @@ export async function paso<C>(
     estadoAnterior: typeof anterior === "string" ? anterior : null,
     estadoSiguiente: typeof resultado.siguiente === "string" ? resultado.siguiente : null,
     evento: evento.nombre || "finalizacion", fecha: contexto.ahora,
+    fechaEfectiva: contexto.fechaEfectiva,
   } });
   return resultado;
 }
@@ -132,10 +142,11 @@ function conParametros(solicitud: Request) {
     id: solicitud.params.id === undefined ? undefined : identificador.parse(solicitud.params.id),
     periodo: solicitud.params.periodo === undefined ? undefined : periodo.parse(solicitud.params.periodo),
     version: solicitud.params.version === undefined ? undefined : z.coerce.number().int().positive().parse(solicitud.params.version),
+    codigo: solicitud.params.codigo === undefined ? undefined : texto.parse(solicitud.params.codigo),
   };
 }
 
-type Parametros = ReturnType<typeof conParametros>;
+export type Parametros = ReturnType<typeof conParametros>;
 
 async function transaccion<T>(db: PrismaClient, ejecutar: (tx: Prisma.TransactionClient) => Promise<T>): Promise<T> {
   for (let intento = 0; ; intento++) {
@@ -147,11 +158,30 @@ async function transaccion<T>(db: PrismaClient, ejecutar: (tx: Prisma.Transactio
   }
 }
 
-export function crearRutas(router: Router, db: PrismaClient, perfil: Contexto["perfil"], avisoConformidadHoras?: number) {
+export function crearRutas(router: Router, db: PrismaClient, config: {
+  perfil: Contexto["perfil"];
+  avisoConformidadHoras?: number;
+  relojDemostracion?: boolean;
+  puertos: (tx: Prisma.TransactionClient) => PuertosExternos;
+  preparar: (ctx: Contexto, ruta: string, parametros: Parametros) => Promise<void>;
+}) {
   function actor(solicitud: Request, respuesta: Response, roles: readonly Rol[]) {
     const cuenta = respuesta.locals.actor as Actor | undefined;
     exigir(cuenta && roles.includes(cuenta.rol), 403, "RNF-03: el rol autenticado no tiene permiso para esta operación.");
     return { cuenta, parametros: conParametros(solicitud) };
+  }
+  async function conContexto<T>(
+    cuenta: Actor, ruta: string, parametros: Parametros, ejecutar: (ctx: Contexto) => Promise<T>,
+  ): Promise<T> {
+    const ahora = new Date();
+    const solicitudId = randomUUID();
+    const contexto = (tx: Prisma.TransactionClient): Contexto => ({
+      tx, actor: cuenta, ahora, perfil: config.perfil, solicitudId, avisoConformidadHoras: config.avisoConformidadHoras,
+      puertos: config.puertos(tx), relojDemostracion: config.relojDemostracion === true && config.perfil === "demo",
+    });
+    // Los vencimientos quedan registrados aunque la operación posterior sea rechazada.
+    await transaccion(db, (tx) => config.preparar(contexto(tx), ruta, parametros));
+    return transaccion(db, (tx) => ejecutar(contexto(tx)));
   }
   return {
     post<B>(
@@ -161,18 +191,19 @@ export function crearRutas(router: Router, db: PrismaClient, perfil: Contexto["p
       router.post(ruta, async (solicitud, respuesta) => {
         const { cuenta, parametros } = actor(solicitud, respuesta, roles);
         const body = esquema.parse(solicitud.body ?? {});
-        const ahora = new Date();
-        const solicitudId = randomUUID();
-        const resultado = await transaccion(db, (tx) => ejecutar({ tx, actor: cuenta, ahora, perfil, solicitudId, avisoConformidadHoras }, parametros, body));
+        const resultado = await conContexto(cuenta, ruta, parametros, (ctx) => ejecutar(ctx, parametros, body));
+        if (resultado instanceof RechazoPersistido) {
+          const { error, datos } = resultado;
+          respuesta.status(error.estado).json({ codigo: error.codigo, mensaje: error.message, datos });
+          return;
+        }
         respuesta.status(estado).json(resultado);
       });
     },
     get(ruta: string, roles: readonly Rol[], ejecutar: (ctx: Contexto, p: Parametros) => Promise<unknown>) {
       router.get(ruta, async (solicitud, respuesta) => {
         const { cuenta, parametros } = actor(solicitud, respuesta, roles);
-        const solicitudId = randomUUID();
-        const ahora = new Date();
-        const resultado = await transaccion(db, (tx) => ejecutar({ tx, actor: cuenta, ahora, perfil, solicitudId, avisoConformidadHoras }, parametros));
+        const resultado = await conContexto(cuenta, ruta, parametros, (ctx) => ejecutar(ctx, parametros));
         respuesta.json(resultado);
       });
     },
