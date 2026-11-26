@@ -1,0 +1,492 @@
+generator client {
+  provider            = "prisma-client"
+  output              = "../src/generated/prisma"
+  moduleFormat        = "esm"
+  importFileExtension = "js"
+}
+
+datasource db {
+  provider = "postgresql"
+}
+
+enum Rol {
+  administracion_contrato
+  supervisor_campo
+  area_usuaria
+  contratista
+}
+
+enum EstadoContrato {
+  suscrito                    @map("Suscrito")
+  enEjecucion                 @map("En ejecución")
+  riesgoDeVencimiento         @map("Riesgo de vencimiento")
+  requeridoBajoApercibimiento @map("Requerido bajo apercibimiento")
+  suspendido                  @map("Suspendido")
+  finalizado                  @map("Finalizado")
+  resuelto                    @map("Resuelto")
+}
+
+enum EstadoTramoRed {
+  operativo               @map("Operativo")
+  enIntervencion          @map("En intervención")
+  pendienteDeVerificacion @map("Pendiente de verificación")
+  operacionRestringida    @map("Operación restringida")
+  fueraDeServicio         @map("Fuera de servicio")
+}
+
+enum EstadoSupervisor {
+  registrado   @map("Registrado")
+  disponible   @map("Disponible")
+  asignado     @map("Asignado")
+  enCampo      @map("En campo")
+  noDisponible @map("No disponible")
+  inactivo     @map("Inactivo")
+}
+
+enum EstadoProgramaSupervision {
+  borrador      @map("Borrador")
+  enRevision    @map("En revisión")
+  aprobado      @map("Aprobado")
+  enEjecucion   @map("En ejecución")
+  reprogramando @map("Reprogramando")
+  cerrado       @map("Cerrado")
+}
+
+enum EstadoExpedienteValorizacion {
+  recepcionado         @map("Recepcionado")
+  enRevisionDocumental @map("En revisión documental")
+  enEvaluacionTecnica  @map("En evaluación técnica")
+  observado            @map("Observado")
+  aptoParaTramite      @map("Apto para trámite")
+  remitidoAPago        @map("Remitido a pago")
+  devuelto             @map("Devuelto")
+}
+
+enum EstadoInspeccionCampo {
+  programada             @map("Programada")
+  enCampo                @map("En campo")
+  pendienteDeEnvio       @map("Pendiente de envío")
+  noVerificable          @map("No verificable")
+  enValidacion           @map("En validación")
+  pendienteDeCorreccion  @map("Pendiente de corrección")
+  registradaConforme     @map("Registrada conforme")
+  registradaConHallazgos @map("Registrada con hallazgos")
+}
+
+enum EstadoEvidenciaDigital {
+  capturada           @map("Capturada")
+  cargada             @map("Cargada")
+  enValidacion        @map("En validación")
+  validada            @map("Validada")
+  observada           @map("Observada")
+  asociadaAInspeccion @map("Asociada a inspección")
+}
+
+enum EstadoActaVerificacion {
+  borrador         @map("Borrador")
+  enVerificacion   @map("En verificación")
+  porCorregir      @map("Por corregir")
+  pendienteDeFirma @map("Pendiente de firma")
+  firmada          @map("Firmada")
+  registrada       @map("Registrada")
+}
+
+enum EstadoInformeEvaluacionServicio {
+  enElaboracion          @map("En elaboración")
+  enEvaluacion           @map("En evaluación")
+  conObservaciones       @map("Con observaciones")
+  enReevaluacion         @map("En reevaluación")
+  evaluacionFavorable    @map("Evaluación favorable")
+  evaluacionDesfavorable @map("Evaluación desfavorable")
+  emitido                @map("Emitido")
+}
+
+enum EstadoObservacion {
+  registrada               @map("Registrada")
+  notificada               @map("Notificada")
+  enSubsanacion            @map("En subsanación")
+  pendienteDeReinspeccion  @map("Pendiente de reinspección")
+  subsanada                @map("Subsanada")
+  vencidaConIncumplimiento @map("Vencida con incumplimiento")
+}
+
+enum EstadoSubsanacion {
+  presentada           @map("Presentada")
+  enRevisionDocumental @map("En revisión documental")
+  porCompletar         @map("Por completar")
+  enEsperaDeInspeccion @map("En espera de inspección")
+  validada             @map("Validada")
+  noValidada           @map("No validada")
+}
+
+enum EstadoPenalidadContractual {
+  propuesta       @map("Propuesta")
+  enCalculo       @map("En cálculo")
+  sustentada      @map("Sustentada")
+  aplicada        @map("Aplicada")
+  registradaEnERP @map("Registrada en el ERP")
+  noAplicable     @map("No aplicable")
+}
+
+enum EstadoInformeConformidad {
+  enPreparacion           @map("En preparación")
+  enValidacion            @map("En validación")
+  porCorregir             @map("Por corregir")
+  pendienteDeFirma        @map("Pendiente de firma")
+  emitido                 @map("Emitido")
+  comunicadoAlExpediente  @map("Comunicado al expediente")
+  enGarantia              @map("En garantía")
+  reabiertoPorVicioOculto @map("Reabierto por vicio oculto")
+  archivado               @map("Archivado")
+}
+
+model Contratista {
+  id                   String     @id @default(uuid()) @db.Uuid
+  ruc                  String     @unique
+  razonSocial          String
+  totalEntregasConMora Int        @default(0)
+  contratos            Contrato[]
+  usuarios             Usuario[]
+}
+
+model Contrato {
+  id                         String                      @id @default(uuid()) @db.Uuid
+  numeroContrato             String                      @unique
+  numeroContratoPadre        String?
+  fechaInicio                DateTime                    @db.Date
+  fechaFin                   DateTime                    @db.Date
+  montoTotalAdjudicado       Decimal                     @db.Decimal(18, 2)
+  montoVigente               Decimal                     @db.Decimal(18, 2)
+  montoDisponible            Decimal                     @db.Decimal(18, 2)
+  montoComprometido          Decimal                     @db.Decimal(18, 2)
+  montoPenalidadesAcumuladas Decimal                     @default(0) @db.Decimal(18, 2)
+  estado                     EstadoContrato
+  cerradoEn                  DateTime?                   @db.Timestamptz(3)
+  contratistaId              String                      @db.Uuid
+  contratista                Contratista                 @relation(fields: [contratistaId], references: [id], onDelete: Restrict)
+  programas                  ProgramaSupervision[]
+  tramos                     TramoRed[]
+  obligaciones               ObligacionContractual[]
+  inspecciones               InspeccionCampo[]
+  evaluaciones               InformeEvaluacionServicio[]
+  penalidades                PenalidadContractual[]
+
+  @@index([contratistaId])
+}
+
+model TipoTramoRed {
+  id                      String     @id @default(uuid()) @db.Uuid
+  codigoTipoTramo         String     @unique
+  materialTuberia         String
+  diametroPulgadas        Decimal    @db.Decimal(8, 2)
+  frecuenciaMantenimiento Int
+  tramos                  TramoRed[]
+}
+
+model TramoRed {
+  id                    String                     @id @default(uuid()) @db.Uuid
+  codigoTramoGIS        String                     @unique
+  coordenadaInicio      String
+  coordenadaFin         String
+  longitudMetros        Decimal                    @db.Decimal(12, 2)
+  estadoOperativo       EstadoTramoRed
+  fechaUltimaInspeccion DateTime?                  @db.Date
+  cerradoEn             DateTime?                  @db.Timestamptz(3)
+  contratoId            String                     @db.Uuid
+  contrato              Contrato                   @relation(fields: [contratoId], references: [id], onDelete: Restrict)
+  tipoTramoId           String                     @db.Uuid
+  tipoTramo             TipoTramoRed               @relation(fields: [tipoTramoId], references: [id], onDelete: Restrict)
+  programas             TramoProgramaSupervision[]
+  inspecciones          InspeccionCampo[]
+
+  @@index([contratoId])
+}
+
+model ProgramaSupervision {
+  id                String                     @id @default(uuid()) @db.Uuid
+  codigoPrograma    String                     @unique
+  fechaProgramacion DateTime                   @db.Date
+  periodoEvaluado   String
+  estado            EstadoProgramaSupervision
+  cerradoEn         DateTime?                  @db.Timestamptz(3)
+  contratoId        String                     @db.Uuid
+  contrato          Contrato                   @relation(fields: [contratoId], references: [id], onDelete: Restrict)
+  tramos            TramoProgramaSupervision[]
+  inspecciones      InspeccionCampo[]
+
+  @@index([contratoId, periodoEvaluado])
+}
+
+model Supervisor {
+  id                   String                     @id @default(uuid()) @db.Uuid
+  dni                  String                     @unique
+  nombres              String
+  cipColegiatura       String
+  estadoDisponibilidad EstadoSupervisor
+  cerradoEn            DateTime?                  @db.Timestamptz(3)
+  usuario              Usuario?
+  asignaciones         TramoProgramaSupervision[]
+  inspecciones         InspeccionCampo[]
+}
+
+model ObligacionContractual {
+  id                    String            @id @default(uuid()) @db.Uuid
+  codigoObligacion      String
+  descripcionObligacion String
+  hechoVerificable      String
+  criterioAceptacion    String
+  contratoId            String            @db.Uuid
+  contrato              Contrato          @relation(fields: [contratoId], references: [id], onDelete: Restrict)
+  inspecciones          InspeccionCampo[]
+
+  @@unique([contratoId, codigoObligacion])
+}
+
+model InspeccionCampo {
+  id                    String                  @id @default(uuid()) @db.Uuid
+  codigoInspeccion      String                  @unique
+  fechaHoraReal         DateTime?               @db.Timestamptz(3)
+  coordenadaGPS         String?
+  resultadoGlobal       String?
+  flagOffline           Boolean                 @default(false)
+  estado                EstadoInspeccionCampo
+  cerradoEn             DateTime?               @db.Timestamptz(3)
+  contratoId            String                  @db.Uuid
+  contrato              Contrato                @relation(fields: [contratoId], references: [id], onDelete: Restrict)
+  programaId            String                  @db.Uuid
+  programa              ProgramaSupervision     @relation(fields: [programaId], references: [id], onDelete: Restrict)
+  tramoId               String                  @db.Uuid
+  tramo                 TramoRed                @relation(fields: [tramoId], references: [id], onDelete: Restrict)
+  supervisorId          String                  @db.Uuid
+  supervisor            Supervisor              @relation(fields: [supervisorId], references: [id], onDelete: Restrict)
+  obligaciones          ObligacionContractual[]
+  acta                  ActaVerificacion?
+  evidencias            EvidenciaDigital[]
+  observaciones         Observacion[]           @relation("InspeccionOriginal")
+  observacionRevisadaId String?                 @db.Uuid
+  observacionRevisada   Observacion?            @relation("Reinspecciones", fields: [observacionRevisadaId], references: [id], onDelete: Restrict)
+  inspeccionAnteriorId  String?                 @db.Uuid
+  inspeccionAnterior    InspeccionCampo?        @relation("Reprogramaciones", fields: [inspeccionAnteriorId], references: [id], onDelete: Restrict)
+  reprogramaciones      InspeccionCampo[]       @relation("Reprogramaciones")
+  conformidadId         String?                 @db.Uuid
+  conformidad           InformeConformidad?     @relation(fields: [conformidadId], references: [id], onDelete: Restrict)
+
+  @@index([contratoId, programaId])
+  @@index([programaId, tramoId])
+  @@index([supervisorId])
+  @@index([observacionRevisadaId])
+}
+
+model ActaVerificacion {
+  id           String                 @id @default(uuid()) @db.Uuid
+  numeroActa   String                 @unique
+  fechaEmision DateTime?              @db.Timestamptz(3)
+  resultado    String?
+  firmaDigital String?
+  hashDigital  String?
+  estado       EstadoActaVerificacion
+  cerradoEn    DateTime?              @db.Timestamptz(3)
+  inspeccionId String                 @unique @db.Uuid
+  inspeccion   InspeccionCampo        @relation(fields: [inspeccionId], references: [id], onDelete: Restrict)
+  evidencias   EvidenciaDigital[]
+  evaluaciones ActaEvaluacion[]
+}
+
+model EvidenciaDigital {
+  id              String                 @id @default(uuid()) @db.Uuid
+  codigoEvidencia String                 @unique
+  estado          EstadoEvidenciaDigital
+  cerradoEn       DateTime?              @db.Timestamptz(3)
+  inspeccionId    String                 @db.Uuid
+  inspeccion      InspeccionCampo        @relation(fields: [inspeccionId], references: [id], onDelete: Restrict)
+  actaId          String?                @db.Uuid
+  acta            ActaVerificacion?      @relation(fields: [actaId], references: [id], onDelete: Restrict)
+  subsanacionId   String?                @db.Uuid
+  subsanacion     Subsanacion?           @relation(fields: [subsanacionId], references: [id], onDelete: Restrict)
+  versiones       VersionEvidencia[]
+
+  @@index([inspeccionId])
+  @@index([actaId])
+  @@index([subsanacionId])
+}
+
+model Observacion {
+  id                     String                 @id @default(uuid()) @db.Uuid
+  codigoObservacion      String                 @unique
+  descripcion            String
+  documentoAfectado      String
+  dependenciaComunicante String
+  fechaComunicacion      DateTime?              @db.Timestamptz(3)
+  plazoSubsanacion       DateTime?              @db.Timestamptz(3)
+  estado                 EstadoObservacion
+  cerradoEn              DateTime?              @db.Timestamptz(3)
+  inspeccionId           String                 @db.Uuid
+  inspeccion             InspeccionCampo        @relation("InspeccionOriginal", fields: [inspeccionId], references: [id], onDelete: Restrict)
+  reinspecciones         InspeccionCampo[]      @relation("Reinspecciones")
+  subsanaciones          Subsanacion[]
+  penalidades            PenalidadContractual[]
+
+  @@index([inspeccionId])
+}
+
+model Subsanacion {
+  id                    String             @id @default(uuid()) @db.Uuid
+  codigoSubsanacion     String             @unique
+  fechaPresentacion     DateTime           @db.Timestamptz(3)
+  descripcionCorreccion String
+  estadoValidacion      EstadoSubsanacion
+  cerradoEn             DateTime?          @db.Timestamptz(3)
+  observacionId         String             @db.Uuid
+  observacion           Observacion        @relation(fields: [observacionId], references: [id], onDelete: Restrict)
+  evidencias            EvidenciaDigital[]
+
+  @@index([observacionId])
+}
+
+model PenalidadContractual {
+  id              String                     @id @default(uuid()) @db.Uuid
+  codigoPenalidad String                     @unique
+  tipoPenalidad   String
+  montoCalculado  Decimal?                   @db.Decimal(18, 2)
+  montoPenalidad  Decimal?                   @db.Decimal(18, 2)
+  sustentoLegal   String?
+  fechaAplicacion DateTime?                  @db.Timestamptz(3)
+  estado          EstadoPenalidadContractual
+  cerradoEn       DateTime?                  @db.Timestamptz(3)
+  contratoId      String                     @db.Uuid
+  contrato        Contrato                   @relation(fields: [contratoId], references: [id], onDelete: Restrict)
+  observacionId   String?                    @db.Uuid
+  observacion     Observacion?               @relation(fields: [observacionId], references: [id], onDelete: Restrict)
+  conformidadId   String?                    @db.Uuid
+  conformidad     InformeConformidad?        @relation(fields: [conformidadId], references: [id], onDelete: Restrict)
+
+  @@index([contratoId])
+  @@index([observacionId])
+}
+
+model InformeEvaluacionServicio {
+  id                  String                          @id @default(uuid()) @db.Uuid
+  codigoInforme       String                          @unique
+  fechaEmision        DateTime?                       @db.Timestamptz(3)
+  periodoEvaluado     String
+  resultadoEvaluacion String?
+  estadoInforme       EstadoInformeEvaluacionServicio
+  cerradoEn           DateTime?                       @db.Timestamptz(3)
+  contratoId          String                          @db.Uuid
+  contrato            Contrato                        @relation(fields: [contratoId], references: [id], onDelete: Restrict)
+  actas               ActaEvaluacion[]
+  expedientes         ExpedienteValorizacion[]
+  conformidades       InformeConformidad[]
+
+  @@index([contratoId, periodoEvaluado])
+}
+
+model InformeConformidad {
+  id                 String                    @id @default(uuid()) @db.Uuid
+  codigoInforme      String                    @unique
+  fechaHoraEmision   DateTime?                 @db.Timestamptz(3)
+  montoFinalAprobado Decimal?                  @db.Decimal(18, 2)
+  resultado          String?
+  estado             EstadoInformeConformidad
+  cerradoEn          DateTime?                 @db.Timestamptz(3)
+  evaluacionId       String                    @db.Uuid
+  evaluacion         InformeEvaluacionServicio @relation(fields: [evaluacionId], references: [id], onDelete: Restrict)
+  expedientes        ExpedienteValorizacion[]
+  inspecciones       InspeccionCampo[]
+  penalidades        PenalidadContractual[]
+  emisorId           String?                   @db.Uuid
+  emisor             Usuario?                  @relation(fields: [emisorId], references: [id], onDelete: Restrict)
+
+  @@index([evaluacionId])
+}
+
+model ExpedienteValorizacion {
+  id               String                       @id @default(uuid()) @db.Uuid
+  codigoExpediente String                       @unique
+  fechaRecepcion   DateTime                     @db.Timestamptz(3)
+  montoSolicitado  Decimal                      @db.Decimal(18, 2)
+  cantidadFolios   Int
+  hashDigital      String
+  estadoExpediente EstadoExpedienteValorizacion
+  cerradoEn        DateTime?                    @db.Timestamptz(3)
+  evaluacionId     String                       @db.Uuid
+  evaluacion       InformeEvaluacionServicio    @relation(fields: [evaluacionId], references: [id], onDelete: Restrict)
+  conformidadId    String?                      @db.Uuid
+  conformidad      InformeConformidad?          @relation(fields: [conformidadId], references: [id], onDelete: Restrict)
+
+  @@index([evaluacionId])
+  @@index([conformidadId])
+}
+
+// Soporte para autenticación, cobertura, actas incorporadas y trazabilidad.
+
+model Usuario {
+  id            String                @id @default(uuid()) @db.Uuid
+  correo        String                @unique
+  nombre        String
+  claveHash     String
+  rol           Rol
+  supervisorId  String?               @unique @db.Uuid
+  supervisor    Supervisor?           @relation(fields: [supervisorId], references: [id], onDelete: Restrict)
+  contratistaId String?               @db.Uuid
+  contratista   Contratista?          @relation(fields: [contratistaId], references: [id], onDelete: Restrict)
+  auditoria     AuditoriaTransicion[]
+  conformidades InformeConformidad[]
+}
+
+model TramoProgramaSupervision {
+  programaId   String              @db.Uuid
+  programa     ProgramaSupervision @relation(fields: [programaId], references: [id], onDelete: Restrict)
+  tramoId      String              @db.Uuid
+  tramo        TramoRed            @relation(fields: [tramoId], references: [id], onDelete: Restrict)
+  supervisorId String              @db.Uuid
+  supervisor   Supervisor          @relation(fields: [supervisorId], references: [id], onDelete: Restrict)
+  riesgo       String
+  frecuencia   Int
+
+  @@id([programaId, tramoId])
+}
+
+model ActaEvaluacion {
+  evaluacionId  String                    @db.Uuid
+  evaluacion    InformeEvaluacionServicio @relation(fields: [evaluacionId], references: [id], onDelete: Restrict)
+  actaId        String                    @db.Uuid
+  acta          ActaVerificacion          @relation(fields: [actaId], references: [id], onDelete: Restrict)
+  incorporadaEn DateTime                  @default(now()) @db.Timestamptz(3)
+
+  @@id([evaluacionId, actaId])
+  @@index([actaId])
+}
+
+model VersionEvidencia {
+  id                     String           @id @default(uuid()) @db.Uuid
+  evidenciaId            String           @db.Uuid
+  evidencia              EvidenciaDigital @relation(fields: [evidenciaId], references: [id], onDelete: Restrict)
+  numeroVersion          Int
+  nombreArchivo          String
+  tipoEvidencia          String
+  fechaCaptura           DateTime?        @db.Timestamptz(3)
+  coordenadaGPS          String?
+  actividadEjecutada     String?
+  identificacionEjecutor String?
+  hashArchivo            String
+  claveAlmacenamiento    String           @unique
+  registradaEn           DateTime         @default(now()) @db.Timestamptz(3)
+
+  @@unique([evidenciaId, numeroVersion])
+}
+
+model AuditoriaTransicion {
+  id              String   @id @default(uuid()) @db.Uuid
+  entidad         String
+  entidadId       String   @db.Uuid
+  autor           String
+  autorId         String?  @db.Uuid
+  usuario         Usuario? @relation(fields: [autorId], references: [id], onDelete: Restrict)
+  fecha           DateTime @default(now()) @db.Timestamptz(3)
+  evento          String
+  estadoAnterior  String?
+  estadoSiguiente String?
+
+  @@index([entidad, entidadId, fecha])
+}
