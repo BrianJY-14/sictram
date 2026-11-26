@@ -28,6 +28,12 @@ npm run dev:web
 
 Ejecute los comandos en terminales distintas. La web usa el puerto 3000 y el endpoint de salud de la API está en `http://localhost:4000/api/v1/salud`. Use `npm run build` y `npm run typecheck` para verificar los dos proyectos.
 
+## Interfaz
+
+La web apunta a `http://localhost:4000` por defecto. Para conectarla a otro backend, configure `NEXT_PUBLIC_API_URL` en `apps/web/.env.local` antes de compilar y autorice el origen de la web mediante `WEB_ORIGIN` en la API. La navegación identifica el contrato y el periodo en uso, las acciones se habilitan según el rol y el historial se consulta por periodo.
+
+Para trabajar en campo sin red, el supervisor abre primero su periodo con conexión. En un navegador con IndexedDB y service workers, la interfaz y las últimas inspecciones consultadas quedan disponibles en ese dispositivo. Los comandos y archivos pendientes se conservan por cuenta y se envían al reconectar en orden, con una clave que evita aplicar la misma solicitud dos veces.
+
 ## Dominio
 
 Las 13 tablas de transición viven en `apps/api/src/dominio`. Cada tabla declara sus estados, eventos, guardas y efectos. El motor devuelve el siguiente estado y sus efectos, o un rechazo con el requisito aplicable.
