@@ -118,6 +118,7 @@ async function sembrarDemo() {
           coordenadaFin: "-12.12100,-77.02000",
           longitudMetros: "110.00",
           estadoOperativo: "operativo",
+          riesgoAlto: true,
           tipoTramoId: tipoTramo.id,
           contratoId: contrato.id,
         },

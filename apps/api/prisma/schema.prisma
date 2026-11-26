@@ -150,6 +150,11 @@ model Contratista {
 }
 
 model Contrato {
+  requerimientoNotificadoEn  DateTime?                   @db.Timestamptz(3)
+  requerimientoVenceEn       DateTime?                   @db.Timestamptz(3)
+  causalResolucion           String?
+  sustentoResolucion         String?
+  ejecutoresAutorizados      EjecutorAutorizado[]
   id                         String                      @id @default(uuid()) @db.Uuid
   numeroContrato             String                      @unique
   numeroContratoPadre        String?
@@ -184,6 +189,7 @@ model TipoTramoRed {
 }
 
 model TramoRed {
+  riesgoAlto            Boolean?
   id                    String                     @id @default(uuid()) @db.Uuid
   codigoTramoGIS        String                     @unique
   coordenadaInicio      String
@@ -311,6 +317,7 @@ model EvidenciaDigital {
 }
 
 model Observacion {
+  plazoInicial           DateTime?              @db.Timestamptz(3)
   id                     String                 @id @default(uuid()) @db.Uuid
   codigoObservacion      String                 @unique
   descripcion            String
@@ -344,6 +351,7 @@ model Subsanacion {
 }
 
 model PenalidadContractual {
+  referenciaERP   String?
   id              String                     @id @default(uuid()) @db.Uuid
   codigoPenalidad String                     @unique
   tipoPenalidad   String
@@ -365,6 +373,7 @@ model PenalidadContractual {
 }
 
 model InformeEvaluacionServicio {
+  contrastes          Json?
   id                  String                          @id @default(uuid()) @db.Uuid
   codigoInforme       String                          @unique
   fechaEmision        DateTime?                       @db.Timestamptz(3)
@@ -401,18 +410,20 @@ model InformeConformidad {
 }
 
 model ExpedienteValorizacion {
-  id               String                       @id @default(uuid()) @db.Uuid
-  codigoExpediente String                       @unique
-  fechaRecepcion   DateTime                     @db.Timestamptz(3)
-  montoSolicitado  Decimal                      @db.Decimal(18, 2)
-  cantidadFolios   Int
-  hashDigital      String
-  estadoExpediente EstadoExpedienteValorizacion
-  cerradoEn        DateTime?                    @db.Timestamptz(3)
-  evaluacionId     String                       @db.Uuid
-  evaluacion       InformeEvaluacionServicio    @relation(fields: [evaluacionId], references: [id], onDelete: Restrict)
-  conformidadId    String?                      @db.Uuid
-  conformidad      InformeConformidad?          @relation(fields: [conformidadId], references: [id], onDelete: Restrict)
+  plazoEntregableDias         Int?
+  requierePruebasOConsultoria Boolean                      @default(false)
+  id                          String                       @id @default(uuid()) @db.Uuid
+  codigoExpediente            String                       @unique
+  fechaRecepcion              DateTime                     @db.Timestamptz(3)
+  montoSolicitado             Decimal                      @db.Decimal(18, 2)
+  cantidadFolios              Int
+  hashDigital                 String
+  estadoExpediente            EstadoExpedienteValorizacion
+  cerradoEn                   DateTime?                    @db.Timestamptz(3)
+  evaluacionId                String                       @db.Uuid
+  evaluacion                  InformeEvaluacionServicio    @relation(fields: [evaluacionId], references: [id], onDelete: Restrict)
+  conformidadId               String?                      @db.Uuid
+  conformidad                 InformeConformidad?          @relation(fields: [conformidadId], references: [id], onDelete: Restrict)
 
   @@index([evaluacionId])
   @@index([conformidadId])
@@ -477,6 +488,7 @@ model VersionEvidencia {
 }
 
 model AuditoriaTransicion {
+  orden           BigInt   @unique @default(autoincrement())
   id              String   @id @default(uuid()) @db.Uuid
   entidad         String
   entidadId       String   @db.Uuid
@@ -489,4 +501,16 @@ model AuditoriaTransicion {
   estadoSiguiente String?
 
   @@index([entidad, entidadId, fecha])
+}
+
+model EjecutorAutorizado {
+  id                    String   @id @default(uuid()) @db.Uuid
+  contratoId            String   @db.Uuid
+  contrato              Contrato @relation(fields: [contratoId], references: [id], onDelete: Restrict)
+  identificacion        String
+  autorizadoDesde       DateTime @db.Timestamptz(3)
+  vigenteHasta          DateTime @db.Timestamptz(3)
+  documentoAutorizacion String
+
+  @@index([contratoId, identificacion])
 }
