@@ -13,9 +13,7 @@ services:
       - key: NODE_VERSION
         value: "24"
       - key: DATABASE_URL
-        fromDatabase:
-          name: sictram-db
-          property: connectionString
+        sync: false
       - key: JWT_SECRET
         generateValue: true
       - key: DEMO_PASSWORD
@@ -32,10 +30,3 @@ services:
         value: simulado
       - key: ALMACEN_EVIDENCIAS_ADAPTADOR
         value: simulado
-
-databases:
-  - name: sictram-db
-    region: virginia
-    plan: free
-    databaseName: sictram
-    ipAllowList: []

@@ -36,11 +36,12 @@ Para trabajar en campo sin red, el supervisor abre primero su periodo con conexi
 
 ## Despliegue de demostración
 
-1. En Render, importe la rama `main` como Blueprint desde el repositorio de GitHub. `render.yaml` configura la API y PostgreSQL en la misma región. Introduzca directamente en Render una `DEMO_PASSWORD` de al menos 12 caracteres. Render genera `JWT_SECRET` y conecta la API a PostgreSQL por la red interna.
-2. En Vercel, importe el mismo repositorio con el preset Next.js y seleccione `apps/web` como directorio raíz. Defina `NEXT_PUBLIC_API_URL` con la URL HTTPS pública de la API de Render, sin añadir `/api/v1`, antes de desplegar en producción.
-3. En la API de Render, añada `WEB_ORIGIN` con el origen HTTPS de producción de Vercel, sin barra final, y aplique el cambio. Compruebe `/api/v1/salud` en Render e inicie sesión en Vercel con una de las cuentas ficticias.
+1. Use un proyecto Supabase dedicado a SICTRAM con la Data API desactivada. En **Connect**, seleccione **Session pooler** (puerto `5432`). Sustituya el marcador por la contraseña de la base, codificada para URL si contiene caracteres reservados, y añada `sslmode=require` a la cadena de conexión. [Guía de Supabase para Prisma](https://supabase.com/docs/guides/database/prisma)
+2. En Render, importe la rama `main` como Blueprint desde el repositorio de GitHub. Introduzca en el panel la cadena de conexión como `DATABASE_URL` y una `DEMO_PASSWORD` de al menos 12 caracteres para iniciar sesión en la aplicación. Render genera `JWT_SECRET`.
+3. En Vercel, importe el mismo repositorio con el preset Next.js y seleccione `apps/web` como directorio raíz. Defina `NEXT_PUBLIC_API_URL` con la URL HTTPS pública de la API de Render, sin añadir `/api/v1`, antes de desplegar en producción.
+4. En la API de Render, añada `WEB_ORIGIN` con el origen HTTPS de producción de Vercel, sin barra final, y aplique el cambio. Compruebe `/api/v1/salud` en Render e inicie sesión en Vercel con una de las cuentas ficticias.
 
-En Render, la API aplica las migraciones pendientes y ejecuta el seed idempotente antes de escuchar peticiones. Los cinco puertos usan adaptadores simulados y las versiones de evidencia se guardan en PostgreSQL. Cada base gratuita caduca a los 30 días. Para reponer los datos iniciales de la demo, conecte una base nueva y arranque el servicio con el mismo Blueprint.
+En Render, la API aplica las migraciones pendientes y ejecuta el seed idempotente antes de escuchar peticiones. Los cinco puertos usan adaptadores simulados y las versiones de evidencia se guardan en PostgreSQL. Supabase puede pausar la base gratuita si detecta poca actividad durante siete días. Antes de la exposición, compruebe que el proyecto está activo y restáurelo en el panel si está pausado. [Pausa de proyectos gratuitos](https://supabase.com/docs/guides/platform/free-project-pausing)
 
 ## Dominio
 
