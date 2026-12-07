@@ -16,16 +16,22 @@ participant "API y motor\nde estados" as API
 database "PostgreSQL" as DB
 
 group Programar supervisión
-  Admin -> Web: Aprobar programa e iniciar el periodo
-  Admin -> Web: Programar inspección y abrir evaluación
-  Web -> API: Enviar operaciones de programación
-  API -> DB: Guardar estados y auditoría
+  Admin -> Web: Seleccionar contrato y periodo, tramos, supervisor y fechas
+  Web -> API: Enviar programación
+  API -> API: Validar RN-05 y aprobar
+  API -> DB: Guardar programa y auditoría
+  opt Periodo en ejecución
+    API -> DB: Generar inspecciones por fecha
+  end
 end
 
 group Verificar en campo
-  Campo -> Web: Registrar visita y adjuntar evidencia
-  Web -> API: Enviar captura y archivo
-  API -> DB: Conservar versión y metadatos
+  Campo -> Web: Adjuntar evidencia a la inspección y al criterio
+  Web -> API: Cargar archivo y metadatos
+  API -> DB: Conservar versión y hash
+  Campo -> Web: Registrar mediciones y observaciones
+  Web -> API: Enviar la visita para revisión
+  API -> DB: Guardar resultados y puntaje preliminar
   Admin -> Web: Validar evidencia y resultado
   Web -> API: Registrar el resultado de campo
   Campo -> Web: Firmar, registrar y notificar el acta

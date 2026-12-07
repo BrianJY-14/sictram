@@ -150,6 +150,8 @@ model Contratista {
 }
 
 model Contrato {
+  objetoContrato             String?
+  zonaServicio               String?
   requerimientoNotificadoEn  DateTime?                   @db.Timestamptz(3)
   requerimientoVenceEn       DateTime?                   @db.Timestamptz(3)
   causalResolucion           String?
@@ -189,6 +191,9 @@ model TipoTramoRed {
 }
 
 model TramoRed {
+  nombre                String?
+  riesgoCatalogado      String?
+  pendienteAnteriorDemo Boolean @default(false)
   riesgoAlto            Boolean?
   id                    String                     @id @default(uuid()) @db.Uuid
   codigoTramoGIS        String                     @unique
@@ -236,6 +241,7 @@ model Supervisor {
 }
 
 model ObligacionContractual {
+  parametrosVerificacion Json?
   id                    String            @id @default(uuid()) @db.Uuid
   codigoObligacion      String
   descripcionObligacion String
@@ -249,6 +255,12 @@ model ObligacionContractual {
 }
 
 model InspeccionCampo {
+  fechaProgramada       DateTime? @db.Date
+  ordenTrabajo          String?
+  criteriosProgramados  Json?
+  resultadosVerificacion Json?
+  puntajeCumplimiento   Decimal? @db.Decimal(5, 2)
+  descripcionVerificacion String?
   id                    String                  @id @default(uuid()) @db.Uuid
   codigoInspeccion      String                  @unique
   fechaHoraReal         DateTime?               @db.Timestamptz(3)
@@ -448,6 +460,10 @@ model Usuario {
 }
 
 model TramoProgramaSupervision {
+  fechasProgramadas Json?
+  obligacionIds    Json?
+  ordenTrabajo     String?
+  motivoPriorizacion String?
   programaId   String              @db.Uuid
   programa     ProgramaSupervision @relation(fields: [programaId], references: [id], onDelete: Restrict)
   tramoId      String              @db.Uuid
@@ -472,6 +488,7 @@ model ActaEvaluacion {
 }
 
 model VersionEvidencia {
+  criterioVerificacion String?
   modoAlmacenamiento     String?
   id                     String           @id @default(uuid()) @db.Uuid
   evidenciaId            String           @db.Uuid

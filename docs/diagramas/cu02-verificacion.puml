@@ -1,0 +1,35 @@
+@startuml
+skinparam defaultFontName Arial
+skinparam shadowing false
+skinparam sequenceArrowColor #244864
+skinparam participantBackgroundColor #EAF3F7
+skinparam participantBorderColor #244864
+hide footbox
+
+title CU-02 · Registrar verificación en campo
+actor Supervisor as Sup
+actor Administración as Admin
+participant "Pantalla Inspecciones" as Web
+participant "API Supervisión" as API
+participant InspeccionCampo as Visita
+Sup -> Web: Abrir inspección asignada
+Web -> API: Consultar tramo y obligaciones
+API --> Web: Entregar criterios programados
+alt Visita verificable
+  Sup -> Web: Registrar mediciones, notas y datos de la visita
+  ref over Sup, API: CU-03 · Registrar evidencia por criterio
+  Web -> API: Enviar resultado de campo
+  API -> Visita: Validar criterios y calcular puntaje
+  API --> Web: Pendiente de validación o regla incumplida
+  Admin -> Web: Revisar evidencia y confirmar el resultado
+  Web -> API: Validar evidencia y resultado
+  API -> Visita: Registrar con o sin hallazgos
+  API -> Visita: Crear acta en ambos casos
+  opt Con hallazgos
+    API -> Visita: Crear observación adicional
+  end
+else Visita no verificable
+  Sup -> Web: Informar impedimento
+  Web -> API: Registrar impedimento para seguimiento
+end
+@enduml

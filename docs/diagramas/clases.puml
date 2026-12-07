@@ -14,6 +14,8 @@ class Contratista {
 }
 class Contrato {
   numeroContrato: String
+  objetoContrato: String
+  zonaServicio: String
   montoVigente: Decimal
   estado: EstadoContrato
 }
@@ -23,12 +25,16 @@ class TipoTramoRed {
 }
 class TramoRed {
   codigoTramoGIS: String
+  nivelRiesgo: NivelRiesgo
   estadoOperativo: EstadoTramoRed
 }
 class ProgramaSupervision {
   codigoPrograma: String
   periodoEvaluado: String
   estado: EstadoProgramaSupervision
+  validarCoberturaMinima(): Boolean
+  generarLoteInspecciones(): List
+  ajustarProgramacion(): void
 }
 class Supervisor {
   nombres: String
@@ -38,15 +44,23 @@ class ObligacionContractual {
   codigoObligacion: String
   hechoVerificable: String
   criterioAceptacion: String
+  parametrosVerificacion: JSON
 }
 class InspeccionCampo {
   codigoInspeccion: String
+  fechaProgramada: Date
   fechaHoraReal: DateTime
+  estado: EstadoInspeccionCampo
+  criteriosProgramados: JSON
+  resultadosVerificacion: JSON
+  puntajeCumplimiento: Decimal
   resultadoGlobal: String
+  calcularCumplimiento(): Decimal
 }
 class EvidenciaDigital {
   codigoEvidencia: String
   estado: EstadoEvidenciaDigital
+  criterioVerificacion [por versión]: String
 }
 class ActaVerificacion {
   numeroActa: String

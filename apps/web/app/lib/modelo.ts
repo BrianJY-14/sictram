@@ -1,3 +1,5 @@
+import type { ObligacionProgramada, evaluarVerificacion } from "../../../api/src/dominio/verificacion";
+
 export type Rol = "administracion_contrato" | "supervisor_campo" | "area_usuaria" | "contratista";
 export const roles: Record<Rol, string> = {
   administracion_contrato: "Administración del contrato",
@@ -24,6 +26,10 @@ export interface Contrato extends Registro {
   montoPenalidadesAcumuladas: string;
   fechaInicio: string;
   fechaFin: string;
+  objetoContrato?: string | null;
+  zonaServicio?: string | null;
+  contratista?: { razonSocial: string };
+  _count?: { tramos: number };
 }
 export interface Tramo extends Registro {
   codigoTramoGIS: string;
@@ -32,6 +38,9 @@ export interface Tramo extends Registro {
   coordenadaInicio: string;
   coordenadaFin: string;
   riesgoAlto: boolean | null;
+  nombre?: string | null;
+  riesgoCatalogado?: string | null;
+  tipoTramo?: { materialTuberia: string; diametroPulgadas: string };
 }
 export interface Obligacion extends Registro {
   codigoObligacion: string;
@@ -40,7 +49,10 @@ export interface Obligacion extends Registro {
   criterioAceptacion: string;
 }
 export interface Supervisor extends Registro { nombres: string; estadoDisponibilidad: string }
-export interface Asignacion { tramoId: string; supervisorId: string; riesgo: string; frecuencia: number; tramo: Tramo }
+export interface Asignacion {
+  tramoId: string; supervisorId: string; riesgo: string; frecuencia: number; tramo: Tramo;
+  fechasProgramadas?: string[] | null; obligacionIds?: string[] | null; ordenTrabajo?: string | null; motivoPriorizacion?: string | null;
+}
 export interface Programa extends Registro {
   codigoPrograma: string;
   estado: string;
@@ -57,6 +69,7 @@ export interface VersionEvidencia extends Registro {
   actividadEjecutada?: string | null;
   identificacionEjecutor?: string | null;
   hashArchivo: string;
+  criterioVerificacion?: string | null;
   modoAlmacenamiento?: "simulado" | "real" | null;
 }
 export interface Evidencia extends Registro {
@@ -81,9 +94,16 @@ export interface Inspeccion extends Registro {
   estado: string;
   resultadoGlobal?: string | null;
   fechaHoraReal?: string | null;
+  fechaProgramada?: string | null;
+  ordenTrabajo?: string | null;
+  criteriosProgramados?: ObligacionProgramada[] | null;
+  resultadosVerificacion?: ReturnType<typeof evaluarVerificacion> | null;
+  puntajeCumplimiento?: string | null;
+  descripcionVerificacion?: string | null;
   coordenadaGPS?: string | null;
   flagOffline?: boolean;
   observacionRevisadaId?: string | null;
+  inspeccionAnteriorId?: string | null;
   tramo: Tramo;
   obligaciones: Obligacion[];
   acta: Acta | null;
@@ -160,6 +180,7 @@ export interface Periodo {
   inspecciones: Inspeccion[];
   evaluaciones: Evaluacion[];
   penalidades: Penalidad[];
+  cobertura?: { mayorRiesgo: string[]; pendientesPeriodoAnterior: string[] };
   fuentes: { pladicop: Fuente; gis: Fuente[]; erp: Fuente & { dato: IntencionErp[] } };
 }
 export interface EventoHistorial {

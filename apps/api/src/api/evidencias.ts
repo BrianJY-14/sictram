@@ -9,13 +9,22 @@ import {
 } from "./comun.js";
 import { cargarInspeccion } from "./supervision.js";
 import { consultarPuerto } from "./disponibilidad.js";
+import type { ObligacionProgramada } from "../dominio/verificacion.js";
 
 const archivo = z.object({
   nombreArchivo: texto, tipoEvidencia: texto, fechaCaptura: instante.optional(),
   coordenadaGPS: texto.optional(), actividadEjecutada: texto.optional(), identificacionEjecutor: texto.optional(),
   hashArchivo: z.string().regex(/^[0-9a-f]{64}$/i).transform((v) => v.toLowerCase()).optional(),
   contenidoBase64: z.base64().min(4).max(6_990_508),
+  criterioVerificacion: z.string().min(1).max(100).optional(),
 });
+
+function validarCriterioEvidencia(criterios: unknown, referencia?: string) {
+  if (!referencia) return;
+  const asignados = criterios as ObligacionProgramada[] | null;
+  exigir(asignados?.some((o) => o.criterios.some((c) => `${o.obligacionId}:${c.id}` === referencia)),
+    422, "RN-03: el criterio indicado debe pertenecer a la inspección.");
+}
 
 function prepararArchivo(ctx: Contexto, inspeccionId: string, entrada: z.infer<typeof archivo>) {
   const { contenidoBase64, hashArchivo, ...metadatos } = entrada;
@@ -46,6 +55,7 @@ export function instalarEvidencias(rutas: Rutas) {
   rutas.post("/inspecciones/:id/evidencias", [CAMPO, CONTRATISTA], archivo.extend({ subsanacionId: identificador.optional() }), async (ctx, p, body) => {
     const inspeccion = await cargarInspeccion(ctx, p.id!);
     const { subsanacionId, ...archivoNuevo } = body;
+    validarCriterioEvidencia(inspeccion.criteriosProgramados, body.criterioVerificacion);
     if (ctx.actor.rol === CONTRATISTA || subsanacionId) {
       const complemento = existe(await ctx.tx.subsanacion.findUnique({ where: { id: subsanacionId ?? "00000000-0000-0000-0000-000000000000" }, include: { observacion: true } }), "Subsanación");
       exigir(ctx.actor.rol === CONTRATISTA && complemento.observacion.inspeccionId === inspeccion.id
@@ -70,11 +80,13 @@ export function instalarEvidencias(rutas: Rutas) {
   }, 201);
 
   rutas.post("/evidencias/:id/adjuntarNuevaVersion", [CAMPO, CONTRATISTA], archivo, async (ctx, p, body) => {
-    const { evidencia } = await cargarEvidencia(ctx, p.id!);
+    const { evidencia, inspeccion } = await cargarEvidencia(ctx, p.id!);
     exigir(ctx.actor.rol === CONTRATISTA ? !!evidencia.subsanacionId : !evidencia.subsanacionId,
       403, "RNF-03: el rol autenticado no puede reemplazar esta evidencia.");
     exigir(!body.fechaCaptura || body.fechaCaptura <= ctx.ahora, 422, "RNF-02: fecha de captura futura.");
-    const { datos, guardar } = prepararArchivo(ctx, evidencia.inspeccionId, body);
+    const criterioVerificacion = body.criterioVerificacion ?? evidencia.versiones.at(-1)?.criterioVerificacion ?? undefined;
+    validarCriterioEvidencia(inspeccion.criteriosProgramados, criterioVerificacion);
+    const { datos, guardar } = prepararArchivo(ctx, evidencia.inspeccionId, { ...body, criterioVerificacion });
     const nuevaVersion = { ...datos, evidenciaId: evidencia.id, numeroVersion: (evidencia.versiones.at(-1)?.numeroVersion ?? 0) + 1 };
     const cambio = await paso(ctx, evidenciaDigital, evidencia.id, evidencia, operacion("adjuntarNuevaVersion"), {
       evidenciaId: evidencia.id, versiones: evidencia.versiones, nuevaVersion,

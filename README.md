@@ -10,15 +10,15 @@ La demostración usa el contrato ficticio `SICTRAM-DEMO-001` y cinco adaptadores
 
 El guion incluye los cuatro perfiles, los archivos ficticios para repetir el flujo y las capturas del informe y de su firma en el historial. [Recorrido de cinco minutos](docs/recorrido-demo.md) · [Guion por módulos](#guion-por-módulos)
 
-El perfil Supervisor de campo ve el contrato cuando Administración le asigna un tramo en **Programas**. Si aparece **Cargando periodo…**, espere a que arranque la API y use **Actualizar periodo**.
+Para probar los formularios actualizados, seleccione **diciembre de 2026** y un contrato del catálogo ficticio `SICTRAM-CTR-001` a `SICTRAM-CTR-006`. Administración asigna supervisores, obligaciones y fechas en **Programas**. Cada supervisor consulta sus visitas asignadas. Si aparece **Cargando periodo…**, espere a que arranque la API y use **Actualizar periodo**.
 
 ## Requerimientos funcionales
 
 | Código | Requerimiento | Dónde se muestra | Prioridad |
 | --- | --- | --- | :---: |
-| RF-01 | Programar la supervisión con tramos, riesgo, frecuencia y responsable. | Programas | 1 |
-| RF-02 | Registrar la verificación en campo y el acta con fecha, tramo, actividad, supervisor y resultado. | Inspecciones | 1 |
-| RF-03 | Adjuntar evidencia con fecha, tramo, actividad y ejecutor material. | Inspecciones y Evidencias | 1 |
+| RF-01 | Programar por contrato y periodo con riesgo del tramo, obligaciones, supervisor, frecuencia y fechas por visita. | Programas | 1 |
+| RF-02 | Registrar mediciones y resultados por criterio y generar acta cuando se valida la visita, con o sin hallazgos. | Inspecciones | 1 |
+| RF-03 | Adjuntar evidencia con fecha, tramo, actividad, ejecutor y criterio aplicable, conservando las versiones. | Inspecciones y Evidencias | 1 |
 | RF-04 | Validar los datos y la habilitación del ejecutor material. | Evidencias | 1 |
 | RF-05 | Contrastar lo ejecutado con el hecho verificable de cada obligación. | Evaluaciones | 1 |
 | RF-06 | Registrar observaciones con el documento afectado, la descripción, el plazo y el estado. | Inspecciones y Observaciones | 1 |
@@ -60,9 +60,45 @@ Los cuatro roles se vinculan a los diez casos de uso. **CU-02** incluye el regis
 
 ### Diagrama de secuencia
 
-El recorrido agrupa las operaciones del programa, la verificación en campo y la emisión. PostgreSQL conserva la evidencia y las transiciones. El acta firmada y registrada habilita la evaluación y el Área usuaria emite la conformidad. [Fuente editable](docs/diagramas/secuencia.puml)
+El recorrido vincula programación, mediciones, evidencia y emisión. PostgreSQL conserva las versiones de evidencia y las transiciones. El puntaje es preliminar: Administración valida la inspección antes de su registro definitivo. El acta firmada y registrada habilita la evaluación y el Área usuaria emite la conformidad. [Fuente editable](docs/diagramas/secuencia.puml)
 
 ![Secuencia desde la programación de la supervisión hasta la conformidad](docs/diagramas/secuencia.svg)
+
+El modelo conceptual conecta los antecedentes del contrato con la supervisión, la decisión de conformidad y el seguimiento de pendientes. [Fuente editable](docs/diagramas/modelo-consensuado.puml)
+
+<details>
+<summary>Modelo conceptual consensuado</summary>
+
+![Del alcance contractual a la supervisión y el seguimiento](docs/diagramas/modelo-consensuado.svg)
+
+</details>
+
+<details>
+<summary>CU-01 · Programar supervisión</summary>
+
+![Secuencia de validación de cobertura y creación de visitas por fecha](docs/diagramas/cu01-programacion.svg)
+
+[Fuente editable](docs/diagramas/cu01-programacion.puml)
+
+</details>
+
+<details>
+<summary>CU-02 · Registrar verificación en campo</summary>
+
+![Secuencia de medición por criterio, revisión y generación del acta](docs/diagramas/cu02-verificacion.svg)
+
+[Fuente editable](docs/diagramas/cu02-verificacion.puml)
+
+</details>
+
+<details>
+<summary>CU-03 · Registrar evidencia</summary>
+
+![Secuencia de carga de evidencia, versionado y vínculo con el criterio](docs/diagramas/cu03-evidencia.svg)
+
+[Fuente editable](docs/diagramas/cu03-evidencia.puml)
+
+</details>
 
 ### Diagrama de estados
 
@@ -99,14 +135,14 @@ Vercel sirve la web, Render ejecuta la API y Supabase aloja PostgreSQL. El naveg
 
 ## Guion por módulos
 
-Abra la demo con **Administración del contrato** y seleccione **SICTRAM-DEMO-001** en **noviembre de 2026**. El caso de la exposición ya contiene una conformidad emitida.
+Abra **Programas** con Administración y seleccione **SICTRAM-CTR-001** en **diciembre de 2026** para mostrar CU-01 a CU-03. Use **SICTRAM-DEMO-001** en **noviembre de 2026** para mostrar el expediente y la conformidad ya emitida.
 
 | Módulo | Qué explicar | Qué abrir o señalar |
 | --- | --- | --- |
 | **Resumen** | «Esta pantalla muestra cuánto avanzó la supervisión del contrato en el periodo». | Señale el contrato, el flujo del periodo y el origen **Simulado** de las fuentes. |
-| **Programas** | «La administración decide qué tramos revisar, con qué frecuencia y quién los supervisa». | Abra el programa, señale el riesgo y el responsable de `GIS-DEMO-001`, y ubique el estado **En ejecución**. |
-| **Inspecciones** | «El supervisor registra en campo el tramo, las obligaciones verificadas y el resultado». | Abra la ficha de `GIS-DEMO-001` y despliegue **Obligaciones asociadas**. Muestre el acta en esa misma ficha. |
-| **Evidencias** | «Cada archivo se conserva con su fecha, ejecutor y versión». | Abra `evidencia-campo.txt` y señale **Versión 1** y **Almacén de evidencias · Simulado**. |
+| **Programas** | «La administración decide qué tramos revisar, con qué frecuencia y quién los supervisa». | Abra **Programar supervisión**. Señale el origen del riesgo, la cobertura RN-05 y las fechas por supervisor. |
+| **Inspecciones** | «El supervisor registra en campo el tramo, las obligaciones verificadas y el resultado». | Abra una visita asignada en diciembre. Muestre la ficha de mediciones por criterio y el puntaje preliminar. En noviembre puede mostrar el acta ya registrada. |
+| **Evidencias** | «Cada archivo se conserva con su fecha, ejecutor y versión». | Adjunte un archivo a un criterio de la inspección y señale la versión y el origen simulado del almacén. |
 | **Evaluaciones** | «La administración contrasta el hecho verificable del contrato con lo que quedó registrado en el acta». | Abra **Ver contraste técnico** y muestre `OBL-DEMO-001` con resultado **Cumple**. |
 | **Observaciones** | «Si hay un hallazgo, se documenta y se comunica por la DEC. La subsanación da paso a una nueva verificación». | Abra la sección. Noviembre muestra **Sin observaciones registradas** porque la inspección del ensayo fue conforme. |
 | **Expedientes** | «Al recibir el entregable se registra el monto solicitado y empieza el plazo de revisión». | En la ficha, señale el monto de S/ 1 200,50, la fecha de recepción y **Vence revisión**. |
@@ -124,7 +160,7 @@ Requiere Node.js 22.12 o 24 y una base PostgreSQL accesible. Instale las depende
 npm run db:demo
 ```
 
-El comando genera el cliente Prisma, aplica las migraciones pendientes y carga el contrato ficticio `SICTRAM-DEMO-001`. Puede repetirse en la misma base. Las cuentas existentes conservan su clave y el contrato conserva su estado.
+El comando genera el cliente Prisma, aplica las migraciones pendientes y carga el catálogo ficticio `SICTRAM-CTR-001` a `006` y el contrato histórico `SICTRAM-DEMO-001`. Puede repetirse en la misma base. Las cuentas existentes conservan su clave y el contrato conserva su estado.
 
 | Rol | Cuenta ficticia |
 | --- | --- |

@@ -1,0 +1,28 @@
+@startuml
+title Modelo conceptual consensuado
+skinparam defaultFontName Arial
+skinparam shadowing false
+skinparam activityBackgroundColor #EAF3F7
+skinparam activityBorderColor #244864
+start
+partition "Preparación y contratación" {
+ :MC-1 · Definir alcance, frecuencia y riesgo;
+ :MC-2 · Programar y convocar anticipadamente;
+ :MC-3 · Definir hechos verificables y lo no subcontratable;
+ :MC-4 · Perfeccionar el contrato e iniciar sin vacío;
+ :MC-5 · Autorizar subcontratos con RNP y alcance;
+}
+partition "Supervisión y decisión" {
+ :Programar tramos y fechas por contrato
+con riesgo y pendientes (CU-01);
+ :MC-6 · Registrar lo ejecutado y su ejecutor
+(CU-02 y CU-03);
+ :MC-7 · Contrastar obligaciones y resolver
+hallazgos o emitir conformidad (CU-04 a CU-08 y CU-10);
+}
+partition "Seguimiento y control" {
+ :MC-8 · Monitorear resultados e historial (CU-09);
+ :MC-9 · Realimentar la programación (CU-01);
+}
+stop
+@enduml

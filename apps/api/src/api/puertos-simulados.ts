@@ -2,6 +2,7 @@ import type {
   ConsultaExterna, ContratoExterno, ErpPort, GeoRedPort, OrigenExterno,
   PortalContratacionesPort, RegistroProveedor, RegistroProveedoresPort, TramoExterno,
 } from "../dominio/puertos.js";
+import { contratosDemoSupervision } from "../demo/supervision.js";
 
 const proveedores = new Map<string, RegistroProveedor>([
   ["20900000002", { ruc: "20900000002", razonSocial: "Mantenimiento de Redes Demo S.A.C.", vigenteDesde: "2020-01-01", vigenteHasta: "2099-12-31", impedido: false }],
@@ -26,6 +27,15 @@ const contratos = new Map<string, ContratoExterno>([
 const tramos = new Map<string, TramoExterno>([
   ["GIS-DEMO-001", { codigo: "GIS-DEMO-001", coordenadaInicio: "-12.12000,-77.02000", coordenadaFin: "-12.12100,-77.02000" }],
 ]);
+for (const contrato of contratosDemoSupervision) {
+  proveedores.set(contrato.ruc, { ruc: contrato.ruc, razonSocial: contrato.empresa,
+    vigenteDesde: "2020-01-01", vigenteHasta: "2099-12-31", impedido: false });
+  contratos.set(contrato.numero, { numero: contrato.numero, objeto: contrato.objeto, rucContratista: contrato.ruc,
+    fechaInicio: contrato.inicio, fechaFin: contrato.fin, montoAdjudicado: "120000.00", montoVigente: "120000.00", periodos: [] });
+  for (const tramo of contrato.tramos) tramos.set(tramo.codigo, {
+    codigo: tramo.codigo, coordenadaInicio: tramo.coordenadaInicio, coordenadaFin: tramo.coordenadaFin,
+  });
+}
 
 function consultar<T>(origen: OrigenExterno, dato?: T): ConsultaExterna<T> {
   return dato === undefined ? { origen, modo: "simulado", estado: "no_encontrado" }
@@ -49,8 +59,11 @@ export const geoRedSimulado: GeoRedPort = {
     const tramo = tramos.get(codigo);
     if (!tramo || !punto) return consultar("GIS", tramo);
     // Área de comprobación del tramo ficticio. El GIS operativo suministrará su geometría.
-    const puntoDentro = punto.latitud >= -12.12102 && punto.latitud <= -12.11998
-      && punto.longitud >= -77.02002 && punto.longitud <= -77.01998;
+    const [latInicio, lonInicio] = tramo.coordenadaInicio.split(",").map(Number);
+    const [latFin, lonFin] = tramo.coordenadaFin.split(",").map(Number);
+    const dentro = (valor: number, inicio: number, fin: number) =>
+      valor >= Math.min(inicio, fin) - 0.00002 && valor <= Math.max(inicio, fin) + 0.00002;
+    const puntoDentro = dentro(punto.latitud, latInicio, latFin) && dentro(punto.longitud, lonInicio, lonFin);
     return consultar("GIS", { ...tramo, puntoDentro });
   },
 };

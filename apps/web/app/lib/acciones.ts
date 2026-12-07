@@ -1,5 +1,5 @@
 import type { Cuerpo } from "./api";
-import type { Catalogos, Contraste, Inspeccion, Rol } from "./modelo";
+import type { Catalogos, Contrato, Contraste, Inspeccion, Periodo, Rol } from "./modelo";
 
 export const ADMIN: Rol = "administracion_contrato";
 export const CAMPO: Rol = "supervisor_campo";
@@ -17,7 +17,10 @@ export interface Campo {
 }
 
 export interface ContrasteEditable extends Contraste { codigo: string; tramo: string; hecho: string; criterio: string }
-export interface AsignacionEditable { tramoId: string; supervisorId: string; riesgo: string; frecuencia: number }
+export interface AsignacionEditable {
+  tramoId: string; supervisorId: string; frecuencia: number;
+  fechasProgramadas: string[]; obligacionIds: string[]; ordenTrabajo?: string; motivoPriorizacion?: string;
+}
 export interface Accion {
   titulo: string;
   ruta?: string;
@@ -27,7 +30,9 @@ export interface Accion {
   fijo?: Cuerpo;
   transformar?: (cuerpo: Cuerpo) => Cuerpo;
   offline?: { inspeccionId: string; estadoLocal?: string };
-  programa?: { catalogos: Catalogos; asignaciones: AsignacionEditable[] };
+  programa?: { catalogos: Catalogos; asignaciones: AsignacionEditable[]; contrato: Contrato; periodo: string; cobertura?: Periodo["cobertura"]; existentes?: Inspeccion[] };
+  verificacion?: Pick<Inspeccion, "criteriosProgramados" | "resultadosVerificacion" | "descripcionVerificacion">;
+  evidenciaAnexa?: Accion;
   contraste?: ContrasteEditable[];
   ubicacion?: boolean;
   descarga?: boolean;
@@ -54,16 +59,20 @@ export function horaLocal(valor?: string, dias = 0): string {
 export const instante = (nombre: string, etiqueta: string, valor = horaLocal()): Campo =>
   ({ nombre, etiqueta, valor, tipo: "datetime-local" });
 
-export function capturarCampo(inspeccion: Inspeccion): Accion {
+export function capturarCampo(inspeccion: Inspeccion, evidenciaAnexa?: Accion): Accion {
   const [latitud, longitud] = inspeccion.coordenadaGPS?.split(",").map(Number) ?? [];
-  return accion("Registrar trabajo de campo", `/inspecciones/${inspeccion.id}/terminarCaptura`, [
+  const criterios = !!inspeccion.criteriosProgramados?.length;
+  return accion(criterios ? "Registrar verificación en campo" : "Registrar trabajo de campo", `/inspecciones/${inspeccion.id}/terminarCaptura`, [
     instante("fechaHoraReal", "Fecha y hora en campo"),
     { ...numero("latitud", "Latitud", latitud, -90), max: 90, step: "any" },
     { ...numero("longitud", "Longitud", longitud, -180), max: 180, step: "any" },
+    ...(criterios ? [parrafo("descripcionVerificacion", "Descripción de la visita y hallazgos", inspeccion.descripcionVerificacion ?? undefined)] : []),
   ], {
     ubicacion: true,
     descripcion: "Registra cuándo y dónde se realizó la verificación.",
     fijo: { sinConexion: false },
+    verificacion: criterios ? inspeccion : undefined,
+    evidenciaAnexa,
     offline: { inspeccionId: inspeccion.id, estadoLocal: "pendienteDeEnvio" },
   });
 }
@@ -72,6 +81,8 @@ export function adjuntarEvidencia(inspeccion: Inspeccion, opciones: {
   ruc?: string; subsanacionId?: string; evidenciaId?: string; rol: Rol;
 }): Accion {
   const { ruc, subsanacionId, evidenciaId, rol } = opciones;
+  const criterios = inspeccion.criteriosProgramados?.flatMap((obligacion) => obligacion.criterios.map((criterio) =>
+    opcion(`${obligacion.obligacionId}:${criterio.id}`, `${obligacion.codigo} · ${criterio.nombre}`))) ?? [];
   return accion(evidenciaId ? "Adjuntar nueva versión" : "Adjuntar evidencia",
     evidenciaId ? `/evidencias/${evidenciaId}/adjuntarNuevaVersion` : `/inspecciones/${inspeccion.id}/evidencias`,
     [
@@ -80,6 +91,7 @@ export function adjuntarEvidencia(inspeccion: Inspeccion, opciones: {
       texto("coordenadaGPS", "Coordenadas de la evidencia", inspeccion.coordenadaGPS ?? undefined),
       texto("actividadEjecutada", "Actividad ejecutada"),
       texto("identificacionEjecutor", "RUC del ejecutor material", ruc),
+      ...(criterios.length ? [{ ...seleccionar("criterioVerificacion", "Criterio respaldado", criterios), opcional: true }] : []),
     ], {
       descripcion: `Tramo ${inspeccion.tramo.codigoTramoGIS}. Identifique al ejecutor que realizó el trabajo.`,
       fijo: subsanacionId ? { subsanacionId } : undefined,

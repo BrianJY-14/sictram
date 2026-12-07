@@ -253,3 +253,28 @@ details[open] > summary { margin-bottom: 6px; }
   .modal:has(.informe-impresion) { position: static; width: 100%; max-height: none; overflow: visible; border: 0; box-shadow: none; }
   .modal::backdrop { display: none; }
 }
+
+.supervision-modulo, .editor-tramos { display: grid; gap: 16px; }
+.filtros-supervision { display: grid; grid-template-columns: minmax(0, 2fr) minmax(0, 1fr); gap: 12px; padding: 15px 18px 4px; }
+.catalogo-contratos { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(240px, 100%), 1fr)); gap: 11px; padding: 16px 18px; }
+.tarjeta-contrato { display: grid; gap: 6px; text-align: left; padding: 13px; background: white; border: 1px solid var(--linea); border-radius: 10px; color: var(--tinta); }
+.tarjeta-contrato > span { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 5px; font-size: 12px; }
+.tarjeta-contrato small, .fila-criterio p, .fila-criterio small { color: var(--secundario); }
+.tarjeta-contrato[aria-pressed="true"] { border-color: #0a8279; background: #edf8f6; }
+.modal-supervision { width: min(1120px, calc(100vw - 28px)); }
+.editor-supervision { display: grid; grid-template-columns: minmax(0, 1fr) minmax(180px, 245px); gap: 16px; align-items: start; }
+.bloque-programa { display: grid; gap: 10px; padding: 12px; min-width: 0; border: 1px solid var(--linea); border-radius: 10px; }
+.bloque-programa > legend { padding-inline: 5px; font-weight: 750; }
+.bloque-programa .campo-ancho { grid-column: 1 / -1; }
+.ficha-riesgo { padding: 8px 10px; background: #eaf4f4; border-radius: 7px; }
+.resumen-captura { position: sticky; top: 66px; display: grid; gap: 8px; padding: 14px; border: 1px solid var(--linea); border-radius: 10px; background: #f2f8fa; }
+.resumen-captura progress { width: 100%; accent-color: #0a746c; }
+.resumen-captura ul { list-style: none; padding: 0; font-size: 13px; }
+.resumen-captura h3 { font-size: 15px; }
+.puntaje-captura { font-size: 28px; color: #0d605a; }
+.fila-criterio { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; border-bottom: 1px solid var(--linea); padding-block: 8px; }
+.fila-criterio:last-child { border-bottom: 0; }
+@media (max-width: 720px) {
+  .editor-supervision, .filtros-supervision, .fila-criterio { grid-template-columns: 1fr; }
+  .resumen-captura { position: static; }
+}

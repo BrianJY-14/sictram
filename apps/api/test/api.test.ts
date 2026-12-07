@@ -59,8 +59,10 @@ test("Los diez casos de uso atraviesan HTTP, roles, máquinas, PostgreSQL y audi
       login("administracion"), login("supervision"), login("area.usuaria"), login("contratista"),
     ]);
     await solicitud("/contratos", undefined, undefined, 401);
-    const [contrato] = await solicitud<Registro[]>("/contratos", admin);
-    const [contratoTitular] = await solicitud<Registro[]>("/contratos", contratista);
+    const contratos = await solicitud<(Registro & { numeroContrato: string })[]>("/contratos", admin);
+    const contrato = contratos.find((c) => c.numeroContrato === "SICTRAM-DEMO-001")!;
+    const contratoTitular = (await solicitud<(Registro & { numeroContrato: string })[]>("/contratos", contratista))
+      .find((c) => c.numeroContrato === "SICTRAM-DEMO-001")!;
     assert.equal(contrato.id, contratoTitular.id);
     const externo = await solicitud<{ estado: string; origen: string }>("/integraciones/pladicop/contratos/SIN-RESPUESTA", admin);
     assert.equal(externo.estado, "no_disponible");
@@ -69,13 +71,60 @@ test("Los diez casos de uso atraviesan HTTP, roles, máquinas, PostgreSQL y audi
       { numero: "SICTRAM-DEMO-002" }, 201);
     assert.equal(importado.contrato.estado, "suscrito");
     assert.ok(importado.fuentes.every((fuente) => fuente.modo === "simulado"));
-    const catalogo = await solicitud<{ tramos: Registro[]; obligaciones: Registro[]; supervisores: Registro[] }>(`/contratos/${contrato.id}/catalogos`, admin);
+    const catalogo = await solicitud<{ tramos: Registro[]; obligaciones: Registro[]; supervisores: (Registro & { nombres: string })[] }>(`/contratos/${contrato.id}/catalogos`, admin);
     const { id: tramoId } = catalogo.tramos[0];
-    const { id: supervisorId } = catalogo.supervisores[0];
+    const { id: supervisorId } = catalogo.supervisores.find((s) => s.nombres === "Supervisor de Campo Demo")!;
     const { id: obligacionId } = catalogo.obligaciones[0];
     const periodo = new Date().toISOString().slice(0, 7);
     const datosPrograma = { periodo, tramos: [{ tramoId, supervisorId, riesgo: "alto", frecuencia: 1 }] };
     const urlContrato = `/contratos/${contrato.id}`;
+
+    const contratoProgramado = contratos.find((c) => c.numeroContrato === "SICTRAM-CTR-001")!;
+    const rutaPlan = `/contratos/${contratoProgramado.id}`;
+    const insumos = await solicitud<{
+      tramos: (Registro & { codigoTramoGIS: string })[];
+      obligaciones: (Registro & { codigoObligacion: string })[];
+    }>(rutaPlan + "/catalogos", admin);
+    const actividad = insumos.obligaciones.find((o) => o.codigoObligacion === "OBL-001-1")!;
+    const filas = insumos.tramos.filter((t) => ["GIS-001-01", "GIS-001-02"].includes(t.codigoTramoGIS)).map((t) => ({
+      tramoId: t.id, supervisorId, riesgo: "bajo", frecuencia: 1, fechasProgramadas: ["2026-12-08"], obligacionIds: [actividad.id],
+    }));
+    const urlProgramacion = rutaPlan + "/programacion";
+    await solicitud(urlProgramacion, admin, { periodo: "2026-12", tramos: [filas[0]] }, 409);
+    await solicitud(urlProgramacion, admin, { periodo: "2026-12", tramos: [{ ...filas[0], fechasProgramadas: ["2026-11-30"] }, filas[1]] }, 422);
+    const lote = await solicitud<Registro & { tramos: { riesgo: string }[] }>(urlProgramacion, admin, { periodo: "2026-12", tramos: filas }, 201);
+    assert.deepEqual(lote.tramos.map((t) => t.riesgo).sort(), ["alto", "medio"]);
+    await solicitud(urlProgramacion, admin, { periodo: "2026-12", tramos: filas }, 409);
+    if (lote.estado === "enEjecucion") {
+      await solicitud(`/programas/${lote.id}/ajustarProgramacion`, admin, {
+        tramos: [{ ...filas[0], frecuencia: 2, fechasProgramadas: ["2026-12-08", "2026-12-19"] }, filas[1]],
+      });
+      const consulta = await solicitud<{ inspecciones: (Registro & { fechaProgramada: string; tramo: { id: string } })[] }>(
+        rutaPlan + "/periodos/2026-12", campo);
+      assert.equal(consulta.inspecciones.length, 3);
+      const visita = consulta.inspecciones.find((i) => i.tramo.id === filas[0].tramoId && i.fechaProgramada.startsWith("2026-12-08"))!;
+      const rutaVisita = `/inspecciones/${visita.id}`;
+      await solicitud(rutaVisita + "/iniciarInspeccion", campo, {});
+      const datos = { fechaHoraReal: new Date().toISOString(), latitud: -12.12, longitud: -77.02, descripcionVerificacion: "Constancia de prueba" };
+      await solicitud(rutaVisita + "/terminarCaptura", campo, datos, 422);
+      const criterioVerificacion = `${actividad.id}:C1`;
+      const archivo = { nombreArchivo: "longitud.txt", tipoEvidencia: "text/plain", fechaCaptura: datos.fechaHoraReal,
+        coordenadaGPS: "-12.12,-77.02", actividadEjecutada: "Limpieza", identificacionEjecutor: "20900000002",
+        contenidoBase64: Buffer.from("Medición ficticia").toString("base64") };
+      await solicitud(rutaVisita + "/evidencias", campo, { ...archivo, criterioVerificacion: `${actividad.id}:inexistente` }, 422);
+      const evidencia = await solicitud<Registro & { versiones: { criterioVerificacion: string }[] }>(
+        rutaVisita + "/evidencias", campo, { ...archivo, criterioVerificacion }, 201);
+      assert.equal(evidencia.versiones[0].criterioVerificacion, criterioVerificacion);
+      const mediciones = [110, 3, true, false, true].map((valor, i) => ({
+        criterioId: `${actividad.id}:C${i + 1}`, valor, nota: valor === false ? "Daño observado" : "",
+      }));
+      const capturada = await solicitud<{ puntajeCumplimiento: string }>(rutaVisita + "/terminarCaptura", campo, { ...datos, mediciones });
+      assert.equal(Number(capturada.puntajeCumplimiento), 85);
+      await solicitud(`/evidencias/${evidencia.id}/validarEvidencia`, admin, {});
+      const revisada = await solicitud<Registro>(rutaVisita + "/validarResultado", admin, { resultado: "conforme" });
+      assert.equal(revisada.estado, "registradaConHallazgos");
+    }
+
     await solicitud(`${urlContrato}/programas`, contratista, datosPrograma, 403);
     const programa = await solicitud<Registro>(`${urlContrato}/programas`, admin, datosPrograma, 201);
     const urlPrograma = `/programas/${programa.id}`;

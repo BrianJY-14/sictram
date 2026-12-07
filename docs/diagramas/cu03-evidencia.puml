@@ -1,0 +1,30 @@
+@startuml
+skinparam defaultFontName Arial
+skinparam shadowing false
+skinparam sequenceArrowColor #244864
+skinparam participantBackgroundColor #EAF3F7
+skinparam participantBorderColor #244864
+hide footbox
+
+title CU-03 · Registrar evidencia digital
+actor Supervisor as Sup
+participant "Pantalla Evidencias" as Web
+participant "API Evidencias" as API
+participant EvidenciaDigital as Evidencia
+participant "Almacén de evidencias (puerto)" as Almacen
+Sup -> Web: Adjuntar archivo, metadatos y criterio aplicable
+Web -> API: Registrar evidencia
+API -> Evidencia: Validar alcance y datos mínimos RN-03
+alt Archivo y datos válidos
+  API -> Almacen: Guardar nueva versión
+  Almacen --> API: Devolver clave y origen
+  API -> Evidencia: Conservar hash y metadatos de la versión
+  API --> Web: Mostrar versión, criterio y origen
+else Solicitud incompleta o criterio ajeno a la inspección
+  API --> Web: Indicar dato o regla incumplida
+end
+note over API, Evidencia
+  Administración comprueba la habilitación del
+  ejecutor material por el puerto RNP al validar (RN-04).
+end note
+@enduml

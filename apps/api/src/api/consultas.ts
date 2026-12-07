@@ -1,6 +1,7 @@
 import { ADMIN, AREA, CAMPO, CONTRATISTA, type Contexto, contratoVisible, LECTORES, type Rutas } from "./comun.js";
 import { ahoraDe, vencimientoRevision } from "./relojes.js";
 import { consultarPuerto } from "./disponibilidad.js";
+import { coberturaPeriodo } from "./supervision.js";
 
 async function periodoVisible(ctx: Contexto, contratoId: string, periodo: string) {
   const contrato = await contratoVisible(ctx, contratoId);
@@ -12,7 +13,7 @@ async function periodoVisible(ctx: Contexto, contratoId: string, periodo: string
   const inspecciones = await ctx.tx.inspeccionCampo.findMany({
     where: { contratoId, programa: { periodoEvaluado: periodo }, supervisorId },
     include: {
-      tramo: true, obligaciones: true, acta: true,
+      tramo: { include: { tipoTramo: true } }, obligaciones: true, acta: true,
       evidencias: { include: { versiones: { orderBy: { numeroVersion: "asc" } } } },
       observaciones: { include: { subsanaciones: true } },
     },
@@ -50,6 +51,7 @@ async function periodoVisible(ctx: Contexto, contratoId: string, periodo: string
     .map((codigo) => consultarPuerto("GIS", () => ctx.puertos.geoRed.consultarTramo(codigo))));
   return {
     contrato, periodo, programas, inspecciones, penalidades, evaluaciones: evaluacionesConPlazos,
+    cobertura: ctx.actor.rol === ADMIN ? await coberturaPeriodo(ctx, contratoId, periodo) : undefined,
     fuentes: { pladicop, gis, erp: { origen: "ERP", modo: "simulado", estado: "disponible", dato: intenciones } },
   };
 }
@@ -59,6 +61,7 @@ export function instalarConsultas(rutas: Rutas) {
     where: ctx.actor.rol === CONTRATISTA ? { contratistaId: ctx.actor.contratistaId ?? "00000000-0000-0000-0000-000000000000" }
       : ctx.actor.rol === CAMPO ? { programas: { some: { tramos: { some: { supervisorId: ctx.actor.supervisorId ?? "00000000-0000-0000-0000-000000000000" } } } } } : undefined,
     orderBy: { numeroContrato: "asc" },
+    include: { contratista: { select: { razonSocial: true } }, _count: { select: { tramos: true } } },
   }));
 
   rutas.get("/contratos/:id/catalogos", LECTORES, async (ctx, p) => {

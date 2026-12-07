@@ -1,0 +1,36 @@
+@startuml
+skinparam defaultFontName Arial
+skinparam shadowing false
+skinparam sequenceArrowColor #244864
+skinparam participantBackgroundColor #EAF3F7
+skinparam participantBorderColor #244864
+hide footbox
+
+title CU-01 · Programar supervisión del periodo
+actor Administración as Admin
+participant "Pantalla Programas" as Web
+participant "API Supervisión" as API
+participant ProgramaSupervision as Programa
+participant "Puerto GIS" as GIS
+database PostgreSQL as DB
+Admin -> Web: Elegir contrato y periodo
+Web -> API: Consultar cobertura
+API -> GIS: Consultar tramos del contrato
+GIS --> API: Ubicación y origen
+API -> DB: Consultar obligaciones, riesgo y pendientes
+API --> Web: Mostrar tramos prioritarios
+Admin -> Web: Asignar supervisor, obligaciones y fechas por tramo
+Web -> API: Programar o ajustar
+API -> Programa: Validar fechas y cobertura RN-05
+alt Cobertura y datos válidos
+  API -> Programa: Revisar y aprobar
+  opt Periodo iniciado
+    API -> Programa: Pasar a En ejecución
+    API -> DB: Generar inspecciones por fecha
+  end
+  API -> DB: Registrar programa y transiciones
+  API --> Web: Confirmar estado y visitas generadas
+else Datos incompletos o cobertura insuficiente
+  API --> Web: Mostrar código y condición incumplida
+end
+@enduml

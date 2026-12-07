@@ -1,9 +1,11 @@
 "use client";
 
-import { type FormEvent, type ReactNode, useEffect, useRef, useState } from "react";
+import { type FormEvent, type ReactNode, useEffect, useId, useRef, useState } from "react";
 import { type Accion, type Campo, type AsignacionEditable } from "../lib/acciones";
 import { ErrorSolicitud, type Cuerpo } from "../lib/api";
 import { etiqueta, type Fuente } from "../lib/modelo";
+import { FormularioMediciones, FormularioPrograma } from "./formularios-supervision";
+import type { MedicionCampo } from "../../../api/src/dominio/verificacion";
 
 const positivos = new Set(["aprobado", "disponible", "registradaConforme", "validada", "asociadaAInspeccion", "registrada",
   "evaluacionFavorable", "emitido", "enGarantia", "subsanada", "aptoParaTramite", "remitidoAPago", "enEjecucion", "aplicada"]);
@@ -87,7 +89,7 @@ function Entrada({ campo }: { campo: Campo }) {
     {tipo === "select" ? <select {...base} defaultValue={String(valor ?? "")}>
       <option value="">Seleccione</option>{campo.opciones?.map(({ valor, etiqueta }) => <option key={valor} value={valor}>{etiqueta}</option>)}
     </select> : tipo === "textarea" ? <textarea {...base} defaultValue={String(valor ?? "")} rows={3} maxLength={4000} />
-      : tipo === "file" ? <input {...base} type={tipo} accept={nombre === "documento" ? "application/pdf,image/*,.txt" : "image/*,application/pdf,.txt"} />
+      : tipo === "file" ? <input {...base} type={tipo} accept={nombre === "documento" ? "application/pdf,image/*,.txt" : "image/*,video/mp4,application/pdf,.txt"} />
       : <input {...base} type={tipo} defaultValue={typeof valor === "boolean" ? undefined : valor}
         min={campo.min} max={campo.max} step={campo.step} pattern={campo.patron} maxLength={tipo === "text" ? 4000 : undefined} />}
     {campo.ayuda && <small>{campo.ayuda}</small>}
@@ -141,7 +143,10 @@ async function capturarDatos(formulario: HTMLFormElement, accion: Accion, asigna
     if (!asignaciones.length || new Set(asignaciones.map((item) => item.tramoId)).size !== asignaciones.length) {
       throw new Error("Seleccione tramos distintos e indique el supervisor de cada uno.");
     }
-    cuerpo.tramos = asignaciones;
+    if (asignaciones.some((fila) => !fila.obligacionIds.length || fila.fechasProgramadas.some((dia) => !dia)
+      || new Set(fila.fechasProgramadas).size !== fila.frecuencia)) throw new Error("RN-05: indique obligaciones y una fecha distinta por inspección.");
+    cuerpo.tramos = asignaciones.map((fila) => ({ ...fila,
+      ordenTrabajo: fila.ordenTrabajo?.trim() || undefined, motivoPriorizacion: fila.motivoPriorizacion?.trim() || undefined }));
   }
   if (accion.contraste) cuerpo.contrastes = accion.contraste.map(({ inspeccionId, obligacionId }, i) => ({
     inspeccionId, obligacionId, ejecutado: String(forma.get(`ejecutado-${i}`) ?? "").trim(),
@@ -158,10 +163,13 @@ export function Formulario({ operacion, cerrar, ejecutar }: {
   const [error, setError] = useState<unknown>(null);
   const [ubicacion, setUbicacion] = useState("");
   const [guardando, setGuardando] = useState(false);
+  const [anexandoEvidencia, setAnexandoEvidencia] = useState(false);
+  const tituloModal = useId();
   const [asignaciones, setAsignaciones] = useState(operacion.programa?.asignaciones ?? []);
+  const [mediciones, setMediciones] = useState<MedicionCampo[]>(() =>
+    operacion.verificacion?.resultadosVerificacion?.obligaciones.flatMap((o) => o.criterios.flatMap((c) =>
+      c.valor === null ? [] : [{ criterioId: c.criterioId, valor: c.valor, nota: c.nota }])) ?? []);
   useEffect(() => { modal.current?.showModal(); }, []);
-  const cambiar = (i: number, parcial: Partial<AsignacionEditable>) =>
-    setAsignaciones((actual) => actual.map((fila, j) => j === i ? { ...fila, ...parcial } : fila));
 
   async function enviar(evento: FormEvent<HTMLFormElement>) {
     evento.preventDefault();
@@ -170,6 +178,7 @@ export function Formulario({ operacion, cerrar, ejecutar }: {
     setGuardando(true);
     try {
       const cuerpo = await capturarDatos(formulario, operacion, asignaciones);
+      if (operacion.verificacion) cuerpo.mediciones = mediciones;
       await ejecutar(operacion, cuerpo);
       cerrar();
     } catch (error) { setError(error); }
@@ -191,10 +200,10 @@ export function Formulario({ operacion, cerrar, ejecutar }: {
   }
 
   const informe = operacion.informe;
-  return <dialog ref={modal} className="modal" aria-labelledby="titulo-modal"
+  return <><dialog ref={modal} className={operacion.programa || operacion.verificacion ? "modal modal-supervision" : "modal"} aria-labelledby={tituloModal}
     onCancel={(evento) => { evento.preventDefault(); if (!guardando) cerrar(); }}>
     <header className="modal-encabezado">
-      <h2 id="titulo-modal">{operacion.titulo}</h2>
+      <h2 id={tituloModal}>{operacion.titulo}</h2>
       <button type="button" className="boton-icono" aria-label="Cerrar" onClick={cerrar} disabled={guardando}>×</button>
     </header>
     {informe ? <>
@@ -209,32 +218,19 @@ export function Formulario({ operacion, cerrar, ejecutar }: {
       <div className="modal-cuerpo">
         {operacion.descripcion && <p className="texto-secundario">{operacion.descripcion}</p>}
         {error !== null && <ErrorVisible error={error} />}
+        {operacion.verificacion?.criteriosProgramados && <FormularioMediciones
+          parametros={operacion.verificacion.criteriosProgramados} mediciones={mediciones} cambiar={setMediciones} />}
         <div className="campos">{operacion.campos?.map((campo) => <Entrada key={campo.nombre} campo={campo} />)}</div>
         {(operacion.ubicacion || operacion.campos?.some((campo) => campo.nombre === "coordenadaGPS")) &&
           <div className="localizacion"><button className="boton boton-secundario" type="button" onClick={localizar}>Usar ubicación del dispositivo</button>
             <span role="status">{ubicacion}</span></div>}
-        {operacion.programa && <fieldset className="asignaciones">
-          <legend>Tramos y responsables</legend>
-          {asignaciones.map((fila, i) => <div key={i} className="asignacion">
-            <label><span>Tramo</span><select required value={fila.tramoId} onChange={(e) => cambiar(i, { tramoId: e.target.value })}>
-              <option value="">Seleccione un tramo</option>
-              {operacion.programa!.catalogos.tramos.map((tramo) => <option key={tramo.id} value={tramo.id}>
-                {tramo.codigoTramoGIS}{tramo.riesgoAlto ? " · Riesgo alto" : ""}
-              </option>)}
-            </select></label>
-            <label><span>Supervisor</span><select required value={fila.supervisorId} onChange={(e) => cambiar(i, { supervisorId: e.target.value })}>
-              <option value="">Seleccione un supervisor</option>
-              {operacion.programa!.catalogos.supervisores.map((supervisor) => <option key={supervisor.id} value={supervisor.id}>{supervisor.nombres}</option>)}
-            </select></label>
-            <label><span>Riesgo</span><select value={fila.riesgo} onChange={(e) => cambiar(i, { riesgo: e.target.value })}>
-              <option value="alto">Alto</option><option value="medio">Medio</option><option value="bajo">Bajo</option>
-            </select></label>
-            <label><span>Frecuencia</span><input required type="number" min="1" value={fila.frecuencia} onChange={(e) => cambiar(i, { frecuencia: Number(e.target.value) })} /></label>
-            <button type="button" className="boton-icono" aria-label={`Quitar tramo ${i + 1}`} onClick={() => setAsignaciones((actual) => actual.filter((_, j) => i !== j))}>×</button>
-          </div>)}
-          <button className="boton boton-secundario" type="button" onClick={() => setAsignaciones((actual) =>
-            [...actual, { tramoId: "", supervisorId: "", frecuencia: 1, riesgo: "alto" }])}>Agregar tramo</button>
-        </fieldset>}
+        {operacion.evidenciaAnexa && <div className="localizacion">
+          <button type="button" className="boton boton-secundario" onClick={() => setAnexandoEvidencia(true)}>
+            Adjuntar evidencia
+          </button>
+          <span>El formulario conserva las mediciones mientras se registra el archivo.</span>
+        </div>}
+        {operacion.programa && <FormularioPrograma programa={operacion.programa} filas={asignaciones} cambiar={setAsignaciones} />}
         {operacion.contraste?.map((fila, i) => <fieldset className="bloque-contraste" key={fila.obligacionId + fila.inspeccionId}>
           <legend>{fila.codigo} · {fila.tramo}</legend>
           <p><strong>Hecho verificable</strong> {fila.hecho}</p><p><strong>Criterio</strong> {fila.criterio}</p>
@@ -251,5 +247,8 @@ export function Formulario({ operacion, cerrar, ejecutar }: {
         <button type="submit" className="boton boton-primario" disabled={guardando}>{guardando ? "Procesando…" : operacion.titulo}</button>
       </footer>
     </form>}
-  </dialog>;
+  </dialog>
+    {anexandoEvidencia && operacion.evidenciaAnexa && <Formulario operacion={operacion.evidenciaAnexa}
+      cerrar={() => setAnexandoEvidencia(false)} ejecutar={ejecutar} />}
+  </>;
 }

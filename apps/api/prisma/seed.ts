@@ -4,6 +4,7 @@ import { PrismaPg } from "@prisma/adapter-pg";
 import { z } from "zod";
 import { PrismaClient } from "../src/generated/prisma/client.js";
 import { conexionPostgres } from "../src/postgres.js";
+import { contratosDemoSupervision } from "../src/demo/supervision.js";
 
 const { DATABASE_URL, DEMO_PASSWORD } = z.object({
   DATABASE_URL: z.url(),
@@ -142,7 +143,47 @@ async function sembrarDemo() {
         criterioAceptacion: "Actividad y tramo coinciden con el entregable simulado.",
       },
     });
-  }, { timeout: 15_000 });
+
+    for (const [indice, letra] of ["B", "C", "D"].entries()) {
+      const dni = String(indice + 2).padStart(8, "0");
+      const nombre = `Supervisor Demo ${letra}`;
+      const adicional = await tx.supervisor.upsert({ where: { dni }, update: {},
+        create: { dni, nombres: nombre, cipColegiatura: `CIP-DEMO-${letra}`, estadoDisponibilidad: "disponible" } });
+      const correo = `supervision.${letra.toLowerCase()}@sictram.example`;
+      await tx.usuario.upsert({ where: { correo }, update: {},
+        create: { correo, nombre, rol: "supervisor_campo", supervisorId: adicional.id, claveHash: protegerClave(DEMO_PASSWORD) } });
+    }
+
+    for (const datos of contratosDemoSupervision) {
+      if (await tx.contrato.findUnique({ where: { numeroContrato: datos.numero }, select: { id: true } })) continue;
+      const empresa = await tx.contratista.upsert({ where: { ruc: datos.ruc }, update: {},
+        create: { ruc: datos.ruc, razonSocial: datos.empresa } });
+      const nuevo = await tx.contrato.create({ data: {
+        numeroContrato: datos.numero, objetoContrato: datos.objeto, zonaServicio: datos.zona,
+        contratistaId: empresa.id, fechaInicio: new Date(datos.inicio), fechaFin: new Date(datos.fin), estado: datos.estado,
+        montoTotalAdjudicado: "120000.00", montoVigente: "120000.00", montoDisponible: "120000.00", montoComprometido: "0.00",
+        obligaciones: { create: datos.obligaciones.map((o) => ({
+          codigoObligacion: o.codigo, descripcionObligacion: o.actividad, hechoVerificable: `${o.actividad} en el tramo asignado.`,
+          criterioAceptacion: "Verificar los parámetros pactados de la obligación.", parametrosVerificacion: { ...o.parametros },
+        })) },
+      } });
+      await tx.auditoriaTransicion.create({ data: {
+        ...actor, entidad: "Contrato", entidadId: nuevo.id, evento: "sembrarCatalogoDemostracion",
+        estadoSiguiente: { enEjecucion: "En ejecución", finalizado: "Finalizado", suscrito: "Suscrito" }[datos.estado],
+      } });
+      for (const tramo of datos.tramos) {
+        const codigoTipoTramo = `DEMO-${datos.material}-${String(tramo.diametro).padStart(2, "0")}`;
+        const tipo = await tx.tipoTramoRed.upsert({ where: { codigoTipoTramo }, update: {},
+          create: { codigoTipoTramo, materialTuberia: datos.material, diametroPulgadas: tramo.diametro, frecuenciaMantenimiento: 1 } });
+        await tx.tramoRed.create({ data: {
+          codigoTramoGIS: tramo.codigo, nombre: tramo.nombre, riesgoCatalogado: tramo.riesgo,
+          riesgoAlto: tramo.riesgo === "alto", pendienteAnteriorDemo: tramo.pendiente,
+          coordenadaInicio: tramo.coordenadaInicio, coordenadaFin: tramo.coordenadaFin, longitudMetros: tramo.longitud,
+          estadoOperativo: "operativo", tipoTramoId: tipo.id, contratoId: nuevo.id,
+        } });
+      }
+    }
+  }, { timeout: 70_000 });
 
   console.log(`Datos ficticios disponibles para el contrato ${numeroContrato}.`);
 }

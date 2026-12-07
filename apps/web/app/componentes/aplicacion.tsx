@@ -400,6 +400,7 @@ export default function Aplicacion() {
   const flujo: Flujo | undefined = datos && datos.contrato.id === contratoId && datos.periodo === periodo ? {
     periodo: rol === CAMPO ? simularCaptura(datos, cola) : datos, catalogos, rol, ejecutar: abrir,
     relojDemo: capacidad?.relojDemostracion === true, conectado, ir: elegirSeccion,
+    contratos: lista, seleccionarContrato: setContratoId,
   } : undefined;
   const paginas: Record<string, (flujo: Flujo) => React.ReactNode> = {
     resumen: (f) => <Resumen flujo={f} />, programas: (f) => <Programas flujo={f} />,
